@@ -13,6 +13,42 @@
 
 ---
 
+## [0.8.0] - 2026-12-06
+
+### Changed
+
+- On csrf-sec 0.11 and web-net 0.14.
+- The site's origin is required: `GatekeeperBuilder::build` fails with
+  `AuthError::InvalidInput` without `.origin("https://your.site")`, or with a
+  value that is not an origin.
+- The login form's CSRF token is bound to the pre-session cookie alone, the
+  same binding web-net checks for a guest. Sign-in through web-net was
+  refused before, unless the login route was exempt from web-net's check.
+- `Gatekeeper` is `Clone`: clones are cheap and are the same gatekeeper. Give
+  one to web-net and keep one for the sign-in handlers.
+- CSRF refusals report `SignalKind::CsrfForged` (a bad signature, a
+  cross-site request) or `SignalKind::CsrfStale` (an old tab) where the
+  reason says so; `CsrfRejected` covers the rest. Requires auth-gate 0.5.2.
+
+### Added
+
+- `Gatekeeper::csrf()`: the CSRF engine, for web-net's `Builder::csrf`.
+- An end-to-end test through web-net's `App`: the login form, the sign-in
+  post, a signed-in form, and sign-out.
+
+### Migrating from 0.7
+
+- Add `.origin("https://your.site")` to the builder.
+- With web-net, pass `.csrf(gk.csrf().clone())` to the app builder instead
+  of building a second `Csrf`, and drop any `csrf_exempt` on the login
+  route.
+- Login forms rendered before the upgrade fail once (their token was bound
+  differently); the visitor reloads the form. Sessions are not affected.
+
+See [`docs/release/v0.8.0.md`](./docs/release/v0.8.0.md).
+
+---
+
 ## [0.7.0] - 2026-11-25
 
 ### Changed

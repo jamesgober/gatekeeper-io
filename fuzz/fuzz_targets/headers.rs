@@ -14,6 +14,7 @@ fn gk() -> &'static Gatekeeper {
         Gatekeeper::builder(schema, GateKeys::derive(&[5; 32]).unwrap())
             .unwrap()
             .locator(Locator::CookieOrBearer("__Host-sid".into()))
+            .origin("https://example.com")
             .build()
             .unwrap()
     })

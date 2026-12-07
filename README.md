@@ -71,10 +71,10 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gatekeeper-io = "0.7"
+gatekeeper-io = "0.8"
 
 # With web-net:
-gatekeeper-io = { version = "0.7", features = ["web-net"] }
+gatekeeper-io = { version = "0.8", features = ["web-net"] }
 ```
 
 **Feature Recommendations**:
@@ -131,7 +131,21 @@ let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
 
 ### **With web-net**
 
-Enable the `web-net` feature (web-net 0.11) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
+Enable the `web-net` feature (web-net 0.14) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
+
+Give web-net the gatekeeper's CSRF engine, so both layers check a form's token with one key and one binding, and keep a clone of the gatekeeper for the sign-in handlers (clones are cheap and share everything):
+
+```rust,ignore
+let app = App::with_gate(gk.clone())
+    .csrf(gk.csrf().clone())
+    .sign_in("/login")
+    .route(get("/login", login_page).allow(Rule::guest_only()))
+    .route(post("/login", sign_in).allow(Rule::guest_only()))
+    .route(post("/logout", sign_out).allow(Rule::signed_in()))
+    .build()?;
+```
+
+`tests/web_app.rs` runs a whole sign-in through web-net this way: the login form, the sign-in post, a signed-in form, and sign-out.
 
 ### **Where the data comes from**
 
@@ -146,7 +160,7 @@ Enable the `web-net` feature (web-net 0.11) and the `Gatekeeper` is a `web_net::
 
 ## **Status: pre-release**
 
-**Current Version:** `0.7.0` - on web-net 0.11, auth-gate 0.5, and access-gate 0.5.
+**Current Version:** `0.8.0` - on web-net 0.14, csrf-sec 0.11, auth-gate 0.5, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.

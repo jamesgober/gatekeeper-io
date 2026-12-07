@@ -14,7 +14,7 @@
 </div>
 <br>
 
-Every public item of the 0.7 API. The rustdoc on
+Every public item of the 0.8 API. The rustdoc on
 [docs.rs](https://docs.rs/gatekeeper-io) has each item with an example.
 
 - [Stages (`gatekeeper_io::stage`, re-exported)](#stages-gatekeeper_iostage-re-exported)
@@ -26,7 +26,7 @@ Every public item of the 0.7 API. The rustdoc on
 - [Request facts](#request-facts)
 - [Results](#results)
 - [Audit](#audit)
-- [Feature `web-net` (web-net 0.11)](#feature-web-net-web-net-011)
+- [Feature `web-net` (web-net 0.14)](#feature-web-net-web-net-014)
 
 ## Stages (`gatekeeper_io::stage`, re-exported)
 
@@ -45,7 +45,7 @@ Every public item of the 0.7 API. The rustdoc on
 |---|---|
 | `trait Authenticator { fn authenticate(&self, Inspected, &Visit) -> Result<Identified, Refusal> }` | authentication on the core |
 | `EveryoneGuest` | a starter `Authenticator`: everyone is a guest |
-| `Gatekeeper::builder(Schema, GateKeys)?` | `identities`, `sessions`, `signals`, `audit`, `attributes`, `clock`, `locator`, `origin`, `password_policy`, `session_policy`, `lockout_policy`, `build` |
+| `Gatekeeper::builder(Schema, GateKeys)?` | `identities`, `sessions`, `signals`, `audit`, `attributes`, `clock`, `locator`, `origin` (required), `password_policy`, `session_policy`, `lockout_policy`, `build` |
 | `keys_from_vault(&KeyVault, KeyHandle) -> Result<GateKeys>` | keys from the master secret |
 
 ### Authorization
@@ -54,7 +54,7 @@ Every public item of the 0.7 API. The rustdoc on
 |---|---|
 | `Gatekeeper::authorize(Identified, &Rule) -> Result<Cleared, Refusal>` | route check |
 | `Gatekeeper::authorize_on(Identified, &Rule, &Resource)` | object check |
-| `auth()`, `schema()` | the underlying gate and schema |
+| `auth()`, `schema()`, `csrf()` | the underlying gate, schema, and CSRF engine |
 
 ### Sign-in and sign-out
 
@@ -87,8 +87,10 @@ Every public item of the 0.7 API. The rustdoc on
 
 The crate also re-exports the access-gate and auth-gate types a service needs (`Schema`, `Rule`, `Resource`, `Standing`, `GateKeys`, the stores, signals).
 
-## Feature `web-net` (web-net 0.11)
+## Feature `web-net` (web-net 0.14)
 
 `Gatekeeper` implements `web_net::Gate` (`Identity = Identified`, `Rule = access_gate::Rule`) and `Identified` implements `web_net::Identity` (`csrf_binding`: the session id, or a guest's pre-session value; `set_cookie`: the cleared session cookie, when there is one). `web::visit(&Request, &cookie_lines)` builds the gates' `Visit`; `web::denial(&Refusal)` maps a refusal to a web-net `Denial`, carrying the refusal's cookie (`gate.sign_in`, `gate.step_up`, `gate.guest_only`, `gate.banned`, `gate.csrf`, `gate.foreign_stage`, `gate.forbidden`; and `gate.unavailable`, a retryable 503 when the stores cannot answer).
+
+Give web-net `gk.csrf().clone()` through `Builder::csrf` so both layers verify a token with the same key and binding. `Gatekeeper` is `Clone` (cheap; clones share keys, stores, and issuer id): `App::with_gate(gk.clone())`, and keep a clone for the sign-in handlers.
 
 Also: `Gatekeeper::check(&Identified, &Rule, Option<&Resource>) -> Result<(), Refusal>` decides without consuming the stage; `Identified::csrf_binding`; `Visit::cookie_lines(&lines)` (several `Cookie` field lines, HTTP/2 crumbs, read as one header; a duplicate cookie name is refused).

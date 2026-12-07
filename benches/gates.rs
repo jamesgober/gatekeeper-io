@@ -18,6 +18,7 @@ fn bench(c: &mut Criterion) {
         .expect("builder")
         .password_policy(PasswordPolicy::insecure_for_tests())
         .signals(Arc::new(MemorySignals::new(64)))
+        .origin("https://example.com")
         .build()
         .expect("gatekeeper");
     gk.create_account(

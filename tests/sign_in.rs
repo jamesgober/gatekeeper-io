@@ -305,6 +305,8 @@ fn csrf_on_login() {
         panic!()
     };
     assert_eq!(f.reason(), LoginFailure::Csrf);
+    // A cross-site post reads as a forgery, a malformed token as neither.
+    assert!(s.signals.kinds().contains(&SignalKind::CsrfForged));
     assert!(s.signals.kinds().contains(&SignalKind::CsrfRejected));
 
     // Same page, same origin: signs in.
@@ -772,9 +774,28 @@ fn session_cookie_needs_host_prefix() {
     let err = Gatekeeper::builder(schema, GateKeys::derive(&[1; 32]).unwrap())
         .unwrap()
         .locator(Locator::Cookie("sid".into()))
+        .origin("https://example.com")
         .build()
         .unwrap_err();
     assert!(matches!(err, AuthError::InvalidInput(_)));
+}
+
+#[test]
+fn the_site_origin_is_required() {
+    let build = |origin: Option<&str>| {
+        let schema = Schema::builder("web").build().unwrap();
+        let b = Gatekeeper::builder(schema, GateKeys::derive(&[1; 32]).unwrap()).unwrap();
+        match origin {
+            Some(o) => b.origin(o).build(),
+            None => b.build(),
+        }
+    };
+    assert!(matches!(build(None), Err(AuthError::InvalidInput(_))));
+    assert!(matches!(
+        build(Some("https://example.com/path")),
+        Err(AuthError::InvalidInput(_))
+    ));
+    assert!(build(Some("https://example.com")).is_ok());
 }
 
 /// The stages travel in a request slot across threads: owned, shareable,

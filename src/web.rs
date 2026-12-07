@@ -138,6 +138,7 @@ mod tests {
         let schema = access_gate::Schema::builder("web").build().unwrap();
         let gk = Gatekeeper::builder(schema, auth_gate::GateKeys::derive(&[4; 32]).unwrap())
             .unwrap()
+            .origin("https://example.com")
             .build()
             .unwrap();
         let dead = Identified::guest(Some("__Host-sid=; Max-Age=0".into()));
