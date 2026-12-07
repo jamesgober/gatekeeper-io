@@ -590,7 +590,7 @@ impl Gatekeeper {
     }
 
     /// The CSRF engine, for a web framework that checks tokens itself (web-net's
-    /// `Builder::csrf`): both layers then verify one token with one key and
+    /// `Builder::csrf_engine`): both layers then verify one token with one key and
     /// one binding.
     #[must_use]
     pub fn csrf(&self) -> &Csrf {

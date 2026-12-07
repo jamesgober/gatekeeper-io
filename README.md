@@ -133,11 +133,10 @@ let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
 
 Enable the `web-net` feature (web-net 0.14) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
 
-Give web-net the gatekeeper's CSRF engine, so both layers check a form's token with one key and one binding, and keep a clone of the gatekeeper for the sign-in handlers (clones are cheap and share everything):
+`gk.web_app()` starts a web-net app with the gatekeeper as its gate and its CSRF engine as the app's, so both layers check a form's token with one key and one binding. Keep a clone of the gatekeeper for the sign-in handlers (clones are cheap and share everything):
 
 ```rust,ignore
-let app = App::with_gate(gk.clone())
-    .csrf(gk.csrf().clone())
+let app = gk.web_app()
     .sign_in("/login")
     .route(get("/login", login_page).allow(Rule::guest_only()))
     .route(post("/login", sign_in).allow(Rule::guest_only()))
@@ -145,7 +144,7 @@ let app = App::with_gate(gk.clone())
     .build()?;
 ```
 
-`tests/web_app.rs` runs a whole sign-in through web-net this way: the login form, the sign-in post, a signed-in form, and sign-out.
+To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engine(your_csrf)`. `tests/web_app.rs` runs a whole sign-in through web-net this way: the login form, the sign-in post, a signed-in form, and sign-out.
 
 ### **Where the data comes from**
 

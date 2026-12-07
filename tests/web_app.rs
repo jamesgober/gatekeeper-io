@@ -49,10 +49,7 @@ fn field<'a>(body: &'a [u8], name: &str) -> &'a [u8] {
 fn app(gk: &Gatekeeper) -> App<Gatekeeper> {
     let (form_gk, login_gk, page_gk, note_gk, out_gk) =
         (gk.clone(), gk.clone(), gk.clone(), gk.clone(), gk.clone());
-    App::with_gate(gk.clone())
-        .csrf(
-            web_net::csrf_sec::Csrf::new(GateKeys::derive(&MASTER).unwrap().csrf_key()).unwrap(), // TEMP-0.13
-        )
+    gk.web_app()
         .host("example.com")
         .sign_in("/login")
         .route(

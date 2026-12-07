@@ -32,16 +32,19 @@
 
 ### Added
 
-- `Gatekeeper::csrf()`: the CSRF engine, for web-net's `Builder::csrf`.
+- `Gatekeeper::web_app()` (feature `web-net`): a web-net app with the
+  gatekeeper as its gate and its CSRF engine, in one call.
+- `Gatekeeper::csrf()`: the CSRF engine, for an app that wires web-net
+  itself.
 - An end-to-end test through web-net's `App`: the login form, the sign-in
   post, a signed-in form, and sign-out.
 
 ### Migrating from 0.7
 
 - Add `.origin("https://your.site")` to the builder.
-- With web-net, pass `.csrf(gk.csrf().clone())` to the app builder instead
-  of building a second `Csrf`, and drop any `csrf_exempt` on the login
-  route.
+- With web-net, start the app with `gk.web_app()` instead of
+  `App::with_gate(..)` plus a second `Csrf`, and drop any `csrf_exempt` on the
+  login route.
 - Login forms rendered before the upgrade fail once (their token was bound
   differently); the visitor reloads the form. Sessions are not affected.
 
