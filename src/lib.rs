@@ -29,6 +29,7 @@
 //! let login_page = Rule::guest_only();
 //! let gk = Gatekeeper::builder(schema, GateKeys::derive(&[7u8; 32])?)?
 //!     .password_policy(PasswordPolicy::insecure_for_tests())  // fast, for this example only
+//!     .origin("https://example.com")
 //!     .build()?;
 //! gk.create_account("alice@example.com", "correct horse battery", Standing::Active, &["author"])?;
 //!

@@ -86,6 +86,20 @@ pub fn visit<'a>(req: &Request<'a>, cookie_lines: &'a [&'a [u8]]) -> Visit<'a> {
     v
 }
 
+impl Gatekeeper {
+    /// A web-net app with this gatekeeper as its gate and its CSRF engine as
+    /// the app's, so web-net and the sign-in handlers check a form's token
+    /// with one key and one binding. Keep a clone of the gatekeeper for the
+    /// login and logout handlers.
+    ///
+    /// The same as `App::with_gate(gk.clone()).csrf_engine(gk.csrf().clone())`; use
+    /// that form to give web-net a CSRF engine of your own.
+    #[must_use]
+    pub fn web_app(&self) -> web_net::Builder<Gatekeeper> {
+        web_net::App::with_gate(self.clone()).csrf_engine(self.csrf().clone())
+    }
+}
+
 impl web_net::Gate for Gatekeeper {
     type Identity = Identified;
     type Rule = Rule;
@@ -138,6 +152,7 @@ mod tests {
         let schema = access_gate::Schema::builder("web").build().unwrap();
         let gk = Gatekeeper::builder(schema, auth_gate::GateKeys::derive(&[4; 32]).unwrap())
             .unwrap()
+            .origin("https://example.com")
             .build()
             .unwrap();
         let dead = Identified::guest(Some("__Host-sid=; Max-Age=0".into()));

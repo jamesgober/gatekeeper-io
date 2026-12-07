@@ -13,7 +13,7 @@ use auth_gate::{
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
-use csrf_sec::{Binding, Csrf, OsPads, RequestFacts};
+use csrf_sec::{Binding, Csrf, OsRandom, Reason, RequestFacts};
 
 use crate::{
     audit::{AuditAction, AuditEvent, AuditLog, ChainAudit},
@@ -308,7 +308,7 @@ impl GatekeeperBuilder {
     }
 
     /// The site's own origin (`https://example.com`), for the CSRF origin
-    /// check.
+    /// check. Required: building without one fails.
     pub fn origin(mut self, origin: &str) -> Self {
         self.origin = Some(origin.into());
         self
@@ -353,7 +353,15 @@ impl GatekeeperBuilder {
         let audit = self
             .audit
             .unwrap_or_else(|| Arc::new(ChainAudit::memory(*self.audit_key, clock.clone())));
-        let csrf = Csrf::new(*self.csrf_key).map_err(|_| AuthError::Crypto)?;
+        let origin = self.origin.as_deref().ok_or(AuthError::InvalidInput(
+            "the site's origin is required (GatekeeperBuilder::origin)",
+        ))?;
+        let csrf = Csrf::new(*self.csrf_key, origin).map_err(|e| match e {
+            csrf_sec::Error::InvalidOrigin | csrf_sec::Error::MissingOrigin => {
+                AuthError::InvalidInput("the site's origin is not an origin (https://example.com)")
+            }
+            _ => AuthError::Crypto,
+        })?;
         let mut id = [0u8; 8];
         mod_rand::tier3::fill_bytes(&mut id).map_err(|_| AuthError::Random)?;
         // Never 0: that marks stages no gatekeeper issued.
@@ -364,13 +372,12 @@ impl GatekeeperBuilder {
             .signals(signals.clone())
             .build()?;
         Ok(Gatekeeper {
-            auth,
+            auth: Arc::new(auth),
             id,
             fingerprint: self.schema.fingerprint(),
             schema: Arc::new(self.schema),
-            csrf,
+            csrf: Arc::new(csrf),
             locator: self.locator,
-            origin: self.origin,
             signals,
             clock,
             audit,
@@ -385,14 +392,18 @@ impl GatekeeperBuilder {
 ///
 /// It owns no database: the service's [`Schema`] says what, store adapters
 /// say where, key-vault supplies the master secret.
+///
+/// Cloning is cheap and every clone is the same gatekeeper (one key set, one
+/// issuer id, the same stores): give one to the web framework and keep one
+/// for the sign-in handlers.
+#[derive(Clone)]
 pub struct Gatekeeper {
-    auth: AuthGate,
+    auth: Arc<AuthGate>,
     id: u64,
     fingerprint: u64,
     schema: Arc<Schema>,
-    csrf: Csrf,
+    csrf: Arc<Csrf>,
     locator: Locator,
-    origin: Option<String>,
     signals: Arc<dyn SignalSink>,
     clock: Arc<dyn Clock>,
     audit: Arc<dyn AuditLog>,
@@ -575,10 +586,15 @@ impl Gatekeeper {
         if let Some(v) = visit.referer {
             f = f.referer(v);
         }
-        if let Some(o) = &self.origin {
-            f = f.own_origin(o.as_str());
-        }
         f
+    }
+
+    /// The CSRF engine, for a web framework that checks tokens itself (web-net's
+    /// `Builder::csrf_engine`): both layers then verify one token with one key and
+    /// one binding.
+    #[must_use]
+    pub fn csrf(&self) -> &Csrf {
+        &self.csrf
     }
 
     /// A CSRF token for a form on a guest's page (the login form). Reuses
@@ -606,9 +622,9 @@ impl Gatekeeper {
         let token = self
             .csrf
             .issue_at(
-                &Binding::new(&pre).scope("login"),
+                &Binding::new(&pre),
                 self.clock.now().as_secs(),
-                &mut OsPads,
+                &mut OsRandom,
             )
             .map_err(|_| fail())?;
         Ok(FormToken {
@@ -621,20 +637,16 @@ impl Gatekeeper {
         let crate::visit::Located::Found(pre) = visit.cookie(PRE_SESSION_COOKIE) else {
             return false;
         };
-        let binding = Binding::new(pre).scope("login");
-        let ok = self
-            .csrf
-            .check_at(
-                &self.facts(visit),
-                &binding,
-                token,
-                self.clock.now().as_secs(),
-            )
-            .is_ok();
-        if !ok {
-            self.signal(SignalKind::CsrfRejected, visit, None);
+        let verdict = self.csrf.check_at(
+            &self.facts(visit),
+            &Binding::new(pre),
+            token,
+            self.clock.now().as_secs(),
+        );
+        if let Err(r) = &verdict {
+            self.signal(csrf_signal(r.reason()), visit, None);
         }
-        ok
+        verdict.is_ok()
     }
 
     /// A CSRF token for a signed-in page's forms, bound to the session.
@@ -652,7 +664,7 @@ impl Gatekeeper {
             .issue_at(
                 &Binding::new(sid.as_bytes()),
                 self.clock.now().as_secs(),
-                &mut OsPads,
+                &mut OsRandom,
             )
             .map_err(|_| Refusal::new(RefusalKind::Unavailable))?;
         Ok(token.as_str().to_owned())
@@ -678,8 +690,8 @@ impl Gatekeeper {
             token,
             self.clock.now().as_secs(),
         );
-        if verdict.is_err() {
-            self.signal(SignalKind::CsrfRejected, visit, stage.user());
+        if let Err(r) = &verdict {
+            self.signal(csrf_signal(r.reason()), visit, stage.user());
             return Err(Refusal::new(RefusalKind::Csrf));
         }
         Ok(())
@@ -1151,4 +1163,15 @@ fn b64(raw: &[u8]) -> String {
         }
     }
     s
+}
+
+/// The signal for a CSRF refusal, by how bad its reason is: a forgery
+/// (a bad signature, a cross-site request, a replay), an old tab, or
+/// anything in between.
+fn csrf_signal(reason: Reason) -> SignalKind {
+    match reason.severity() {
+        20.. => SignalKind::CsrfForged,
+        0..=1 => SignalKind::CsrfStale,
+        _ => SignalKind::CsrfRejected,
+    }
 }

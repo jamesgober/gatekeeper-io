@@ -13,6 +13,7 @@ fn gk() -> &'static Gatekeeper {
             .unwrap()
             .locator(Locator::CookieOrBearer(DEFAULT_COOKIE.into()))
             .signals(Arc::new(MemorySignals::new(16)))
+            .origin("https://example.com")
             .build()
             .unwrap()
     })
