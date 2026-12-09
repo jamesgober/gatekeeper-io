@@ -13,6 +13,18 @@
 
 ---
 
+## [0.9.0] - 2026-12-09
+
+### Changed
+
+- On csrf-sec 1.0.0-rc.1 and web-net 0.15. Nothing in the gatekeeper's own API
+  changes, but `Gatekeeper::csrf()` now returns the csrf-sec 1.0 `Csrf`, so code
+  that names csrf-sec types directly needs `csrf-sec = "1.0.0-rc.1"` as well.
+
+See [`docs/release/v0.9.0.md`](./docs/release/v0.9.0.md).
+
+---
+
 ## [0.8.0] - 2026-12-06
 
 ### Changed

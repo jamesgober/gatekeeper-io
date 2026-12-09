@@ -3,7 +3,7 @@
 # =============================================================================
 [package]
 name    = "gatekeeper-io"
-version = "0.8.0"
+version = "0.9.0"
 
 # Minimum Supported Rust Version (MSRV)
 rust-version = "1.85"
@@ -61,7 +61,7 @@ web-net = ["dep:web-net"]
 auth-gate = "0.5.2"
 access-gate = "0.5"
 # Signed, session-bound CSRF tokens and the request origin policy.
-csrf-sec = "0.11.1"
+csrf-sec = "1.0.0-rc.1"
 # Cookie parsing (duplicate-safe) and Set-Cookie building.
 cookie-net = "0.8"
 # The master secret, page-locked and zeroed on drop.
@@ -73,7 +73,7 @@ crypt-io = { version = "1.5", default-features = false, features = ["std", "mac-
 # OS CSPRNG for pre-session cookies (first party, zero dependencies).
 mod-rand = { version = "1", default-features = false, features = ["tier3"] }
 # The web framework's gate traits (optional).
-web-net = { version = "0.14", optional = true }
+web-net = { version = "0.15", optional = true }
 
 
 # DEV DEPENDENCIES
