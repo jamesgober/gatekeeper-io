@@ -14,7 +14,7 @@
 </div>
 <br>
 
-Every public item of the 0.9 API. The rustdoc on
+Every public item of the 0.10 API. The rustdoc on
 [docs.rs](https://docs.rs/gatekeeper-io) has each item with an example.
 
 - [Stages (`gatekeeper_io::stage`, re-exported)](#stages-gatekeeper_iostage-re-exported)
@@ -26,7 +26,7 @@ Every public item of the 0.9 API. The rustdoc on
 - [Request facts](#request-facts)
 - [Results](#results)
 - [Audit](#audit)
-- [Feature `web-net` (web-net 0.15)](#feature-web-net-web-net-015)
+- [Feature `web-net` (web-net 0.16)](#feature-web-net-web-net-016)
 
 ## Stages (`gatekeeper_io::stage`, re-exported)
 
@@ -87,7 +87,7 @@ Every public item of the 0.9 API. The rustdoc on
 
 The crate also re-exports the access-gate and auth-gate types a service needs (`Schema`, `Rule`, `Resource`, `Standing`, `GateKeys`, the stores, signals).
 
-## Feature `web-net` (web-net 0.15)
+## Feature `web-net` (web-net 0.16)
 
 `Gatekeeper` implements `web_net::Gate` (`Identity = Identified`, `Rule = access_gate::Rule`) and `Identified` implements `web_net::Identity` (`csrf_binding`: the session id, or a guest's pre-session value; `set_cookie`: the cleared session cookie, when there is one). `web::visit(&Request, &cookie_lines)` builds the gates' `Visit`; `web::denial(&Refusal)` maps a refusal to a web-net `Denial`, carrying the refusal's cookie (`gate.sign_in`, `gate.step_up`, `gate.guest_only`, `gate.banned`, `gate.csrf`, `gate.foreign_stage`, `gate.forbidden`; and `gate.unavailable`, a retryable 503 when the stores cannot answer).
 

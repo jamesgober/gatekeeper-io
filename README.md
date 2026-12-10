@@ -71,10 +71,10 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gatekeeper-io = "0.9"
+gatekeeper-io = "0.10"
 
 # With web-net:
-gatekeeper-io = { version = "0.9", features = ["web-net"] }
+gatekeeper-io = { version = "0.10", features = ["web-net"] }
 ```
 
 **Feature Recommendations**:
@@ -131,7 +131,7 @@ let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
 
 ### **With web-net**
 
-Enable the `web-net` feature (web-net 0.15) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
+Enable the `web-net` feature (web-net 0.16) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
 
 `gk.web_app()` starts a web-net app with the gatekeeper as its gate and its CSRF engine as the app's, so both layers check a form's token with one key and one binding. Keep a clone of the gatekeeper for the sign-in handlers (clones are cheap and share everything):
 
@@ -159,7 +159,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.9.0` - on web-net 0.15, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
+**Current Version:** `0.10.0` - on web-net 0.16, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.
