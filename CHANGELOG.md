@@ -13,6 +13,17 @@
 
 ---
 
+## [0.10.0] - 2026-12-10
+
+### Changed
+
+- On web-net 0.16 (serve-net 0.12). Nothing in the gatekeeper's own API
+  changes; csrf-sec stays on 1.0.0-rc.1.
+
+See [`docs/release/v0.10.0.md`](./docs/release/v0.10.0.md).
+
+---
+
 ## [0.9.0] - 2026-12-09
 
 ### Changed
