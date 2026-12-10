@@ -10,9 +10,10 @@
 | 0.6.0 | done | on auth-gate 0.5 and access-gate 0.5 (role edits end stale sessions) |
 | 0.7.0 | done | on web-net 0.11 (serve-net 0.9); store outages answer a retryable 503 |
 | 0.8.0 | done | csrf-sec 0.11 and web-net 0.14; sign-in through web-net works end to end (shared CSRF binding), CSRF signals by reason |
-| 0.9.0 | next | the schema as configuration (same compile as code); a guest output-cache hook (who may be served from cache); role changes that refresh live sessions instead of ending them |
-| 0.10.0 | | a one-call login page and submit (Tier 1 for sign-in); wire the security bridge to the in-process event bus once it exists; per-source scoring hooks for the connection gate |
-| 0.11.x | | polish and freeze |
+| 0.9.0 | done | csrf-sec 1.0.0-rc.1 and web-net 0.15 |
+| 0.10.0 | next | the schema as configuration (same compile as code); a guest output-cache hook (who may be served from cache); role changes that refresh live sessions instead of ending them |
+| 0.11.0 | | a one-call login page and submit (Tier 1 for sign-in); wire the security bridge to the in-process event bus once it exists; per-source scoring hooks for the connection gate |
+| 0.12.x | | polish and freeze |
 | 1.0.0 | maintainer's call | after real use end to end and an adversarial review |
 
 ## Publishing order
