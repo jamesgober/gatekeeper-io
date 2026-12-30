@@ -159,7 +159,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.10.1` - on web-net 0.16, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
+**Current Version:** `0.10.2` - on web-net 0.16, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.
