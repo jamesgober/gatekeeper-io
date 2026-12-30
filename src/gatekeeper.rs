@@ -743,7 +743,15 @@ impl Gatekeeper {
     /// before a dangerous action, as [`AuthGate::check_totp`]: wrong codes
     /// count like wrong sign-ins (the same limit and lock), a code works
     /// once, and recovery codes are not accepted. Every check is audited
-    /// (`auth.factor.totp.checked`). Check the form's CSRF token first ([`check_csrf`](Self::check_csrf), or web-net does).
+    /// (`auth.factor.totp.checked`). Check the form's CSRF token first
+    /// ([`check_csrf`](Self::check_csrf), or web-net does).
+    ///
+    /// A right code also clears the failure count, the one sign-ins share,
+    /// as a finished sign-in does.
+    ///
+    /// The answer is good for this request only: run the one action it
+    /// guards in the same request, and do not keep it as a pass for later
+    /// ones. The next dangerous action asks for a new code.
     ///
     /// ```ignore
     /// gk.check_csrf(&cleared, &visit, form.csrf)?;

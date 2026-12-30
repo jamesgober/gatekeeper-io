@@ -22,7 +22,9 @@
   action. Wrong codes count like wrong sign-ins (the same limit and lock),
   a code works once, recovery codes are not accepted, and every refusal
   shows the same message. Each check is audited as
-  `auth.factor.totp.checked`.
+  `auth.factor.totp.checked`. A right code also clears the failure count
+  that sign-ins share. The answer is good for the one request: run the
+  action it guards there, and ask again for the next one.
 - `LoginFailure::NotSignedIn` and `AuditAction::TotpChecked`.
 - Requires auth-gate 0.5.3.
 
