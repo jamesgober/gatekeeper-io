@@ -13,6 +13,23 @@
 
 ---
 
+## [0.10.1] - 2026-12-30
+
+### Added
+
+- `Gatekeeper::check_totp(&Cleared, &Visit, code)`: asks the signed-in
+  account for a fresh authenticator code, for example before a dangerous
+  action. Wrong codes count like wrong sign-ins (the same limit and lock),
+  a code works once, recovery codes are not accepted, and every refusal
+  shows the same message. Each check is audited as
+  `auth.factor.totp.checked`.
+- `LoginFailure::NotSignedIn` and `AuditAction::TotpChecked`.
+- Requires auth-gate 0.5.3.
+
+See [`docs/release/v0.10.1.md`](./docs/release/v0.10.1.md).
+
+---
+
 ## [0.10.0] - 2026-12-10
 
 ### Changed

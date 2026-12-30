@@ -12,6 +12,7 @@
 | 0.8.0 | done | csrf-sec 0.11 and web-net 0.14; sign-in through web-net works end to end (shared CSRF binding), CSRF signals by reason |
 | 0.9.0 | done | csrf-sec 1.0.0-rc.1 and web-net 0.15 |
 | 0.10.0 | done | web-net 0.16 (serve-net 0.12) |
+| 0.10.1 | done | `check_totp`: a fresh authenticator code from the signed-in account, counted and audited |
 | 0.11.0 | next | the schema as configuration (same compile as code); a guest output-cache hook (who may be served from cache); role changes that refresh live sessions instead of ending them |
 | 0.12.0 | | a one-call login page and submit (Tier 1 for sign-in); wire the security bridge to the in-process event bus once it exists; per-source scoring hooks for the connection gate |
 | 0.13.x | | polish and freeze |

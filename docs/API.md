@@ -63,6 +63,7 @@ Every public item of the 0.10 API. The rustdoc on
 | `login_form(&Cleared, &Visit) -> FormToken` | the login form's CSRF token and pre-session cookie |
 | `login(&Cleared, &Visit, LoginForm) -> Login` | `SignedIn`, `SecondFactor`, `Failed` |
 | `second_factor(&Cleared, &Visit, CodeForm) -> Login` | the code form |
+| `check_totp(&Cleared, &Visit, code) -> Result<(), LoginFailed>` | a fresh code from the signed-in account before a dangerous action, counted like a sign-in and audited |
 | `login_passkey(&Cleared, &Visit, &RelyingParty, PasskeyForm) -> Login` | passkey sign-in |
 | `logout(Cleared, &Visit, csrf) -> Result<SignedOut, Refusal>` | sign-out |
 | `csrf_token(&Cleared)`, `check_csrf(&Cleared, &Visit, token)` | CSRF for signed-in forms |

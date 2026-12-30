@@ -206,6 +206,8 @@ impl fmt::Debug for SecondFactor {
 pub enum LoginFailure {
     /// Already signed in.
     AlreadySignedIn,
+    /// Not signed in (a fresh code is asked only of a signed-in account).
+    NotSignedIn,
     /// The CSRF check failed.
     Csrf,
     /// The credentials were refused.
@@ -735,6 +737,69 @@ impl Gatekeeper {
         let p = self.presented(visit);
         let out = self.auth.second_factor(form.challenge, form.code, &p);
         self.finish(out, visit)
+    }
+
+    /// Ask the signed-in account for a fresh authenticator code, for example
+    /// before a dangerous action, as [`AuthGate::check_totp`]: wrong codes
+    /// count like wrong sign-ins (the same limit and lock), a code works
+    /// once, and recovery codes are not accepted. Every check is audited
+    /// (`auth.factor.totp.checked`). Check the form's CSRF token first ([`check_csrf`](Self::check_csrf), or web-net does).
+    ///
+    /// ```ignore
+    /// gk.check_csrf(&cleared, &visit, form.csrf)?;
+    /// match gk.check_totp(&cleared, &visit, form.code) {
+    ///     Ok(()) => delete_the_site(),
+    ///     Err(refused) => show(refused.message()),
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A [`LoginFailed`]: [`LoginFailure::NotSignedIn`] for a guest (or a
+    /// stage from another gatekeeper),
+    /// [`LoginFailure::Credentials`] with the reason for a refused code,
+    /// [`LoginFailure::Unavailable`] when a store could not answer. The
+    /// [`message`](LoginFailed::message) is the same for all of them.
+    pub fn check_totp(
+        &self,
+        stage: &Cleared,
+        visit: &Visit<'_>,
+        code: &str,
+    ) -> Result<(), LoginFailed> {
+        // A stage from another gatekeeper names an account in other stores.
+        let user = stage.user().filter(|_| stage.inner.issuer == self.id);
+        let Some(user) = user else {
+            return Err(LoginFailed {
+                reason: LoginFailure::NotSignedIn,
+            });
+        };
+        let p = self.presented(visit);
+        let res = self.auth.check_totp(user, code, &p);
+        let (outcome, detail) = match &res {
+            Ok(()) => (Outcome::Success, format!("user={user}")),
+            Err(f) if f.reason() == FailureReason::Unavailable => (
+                Outcome::Error,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+            Err(f) => (
+                Outcome::Denied,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+        };
+        self.audit.record(&AuditEvent::new(
+            Some(user),
+            AuditAction::TotpChecked,
+            detail,
+            outcome,
+        ));
+        res.map_err(|f| {
+            let reason = if f.reason() == FailureReason::Unavailable {
+                LoginFailure::Unavailable
+            } else {
+                LoginFailure::Credentials(f.reason())
+            };
+            LoginFailed { reason }
+        })
     }
 
     /// Sign in with a passkey assertion (rule: guests only).
