@@ -50,6 +50,7 @@
 - **Passwords, codes, passkeys** - Argon2id, TOTP and recovery codes, and WebAuthn, through auth-gate.
 - **CSRF on both forms** - the login form is bound to a pre-session cookie, signed-in forms to the session.
 - **Uniform failures** - the same message and the same work whether or not an account exists.
+- **A passkey before a dangerous action** - `action_challenge` and `check_passkey` ask Windows Hello, Touch ID or a phone instead of a typed code, bound to the session and the action.
 - **Limits that never lock** - wrong passwords are limited by address and name, and a name under guessing is rationed, never locked. A browser that signed in before (the `__Host-known` cookie) and an address the account signed in from have allowances of their own.
 
 ### **Operations**
@@ -160,7 +161,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.11.0` - on web-net 0.16, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
+**Current Version:** `0.11.1` - on web-net 0.16, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.

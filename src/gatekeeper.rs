@@ -6,11 +6,11 @@ use std::sync::Arc;
 use access_gate::{Attrs, Resource, Rule, Schema, authorize_with};
 use audit_trail::Outcome;
 use auth_gate::{
-    Actor, AuthError, AuthGate, AuthGateBuilder, Authentication, Clock, EndReason, FailureReason,
-    GateKeys, IdentityStore, MemorySignals, PasswordPolicy, PeerTrust, Presented,
-    Refusal as AuthRefusal, RelyingParty, SessionPolicy, SessionStore, SessionToken, SignIn,
-    Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock, ThrottlePolicy,
-    ThrottleStore, UserId, Verified,
+    Actor, Assertion, AuthError, AuthGate, AuthGateBuilder, Authentication, Challenge, Clock,
+    EndReason, FailureReason, GateKeys, IdentityStore, MemorySignals, PasswordPolicy, PeerTrust,
+    Presented, Refusal as AuthRefusal, RelyingParty, SessionId, SessionPolicy, SessionStore,
+    SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock,
+    ThrottlePolicy, ThrottleStore, UserId, Verified,
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
@@ -841,6 +841,98 @@ impl Gatekeeper {
             };
             LoginFailed { reason }
         })
+    }
+
+    /// A challenge for a passkey proof of one dangerous action, for
+    /// `navigator.credentials.get` with `userVerification: "required"`. It
+    /// works once, for [`auth_gate::ACTION_PROOF_TTL`], and only for this
+    /// session and this `action`: a short text naming what the person is
+    /// about to do, the same one [`check_passkey`](Self::check_passkey) is
+    /// given.
+    ///
+    /// What the person sees (Windows Hello, Touch ID, a phone) never names
+    /// the action. The page that asks must say what it is.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Unavailable`] when no random bytes could be had.
+    pub fn action_challenge(
+        &self,
+        stage: &Cleared,
+        action: &str,
+    ) -> Result<Challenge, LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        self.auth
+            .action_challenge(user, session, action)
+            .map_err(|_| LoginFailed {
+                reason: LoginFailure::Unavailable,
+            })
+    }
+
+    /// Check a passkey proof for one dangerous action, as
+    /// [`AuthGate::check_passkey`]: a challenge from
+    /// [`action_challenge`](Self::action_challenge) for the same session and
+    /// `action`, signed by one of the account's passkeys with the person
+    /// verified. Every check for a signed-in account is audited
+    /// (`auth.factor.passkey.checked`); a guest is refused before that.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Credentials`] with the reason for a refused proof,
+    /// [`LoginFailure::Unavailable`] when a store could not answer.
+    pub fn check_passkey(
+        &self,
+        stage: &Cleared,
+        visit: &Visit<'_>,
+        rp: &RelyingParty,
+        action: &str,
+        proof: Assertion<'_>,
+    ) -> Result<(), LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        let p = self.presented(visit);
+        let res = self
+            .auth
+            .check_passkey(user, session, action, rp, proof, &p);
+        let (outcome, detail) = match &res {
+            Ok(()) => (Outcome::Success, format!("user={user}")),
+            Err(f) if f.reason() == FailureReason::Unavailable => (
+                Outcome::Error,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+            Err(f) => (
+                Outcome::Denied,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+        };
+        self.audit.record(&AuditEvent::new(
+            Some(user),
+            AuditAction::PasskeyChecked,
+            detail,
+            outcome,
+        ));
+        res.map_err(|f| {
+            let reason = if f.reason() == FailureReason::Unavailable {
+                LoginFailure::Unavailable
+            } else {
+                LoginFailure::Credentials(f.reason())
+            };
+            LoginFailed { reason }
+        })
+    }
+
+    /// The account and session of a signed-in stage cleared by this
+    /// gatekeeper.
+    fn member_of(&self, stage: &Cleared) -> Result<(UserId, SessionId), LoginFailed> {
+        // A stage from another gatekeeper names an account in other stores.
+        let mine = stage.inner.issuer == self.id;
+        match (stage.user(), stage.identity().session()) {
+            (Some(user), Some(session)) if mine => Ok((user, session)),
+            _ => Err(LoginFailed {
+                reason: LoginFailure::NotSignedIn,
+            }),
+        }
     }
 
     /// Sign in with a passkey assertion (rule: guests only).

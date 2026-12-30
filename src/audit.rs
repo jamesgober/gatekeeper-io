@@ -51,6 +51,9 @@ pub enum AuditAction {
     /// A signed-in account was asked for a fresh authenticator code
     /// (outcome: success or denied).
     TotpChecked,
+    /// A signed-in account was asked for a passkey proof of one action
+    /// (outcome: success, denied, or error).
+    PasskeyChecked,
 }
 
 impl AuditAction {
@@ -73,6 +76,7 @@ impl AuditAction {
             Self::PasskeyAdded => "auth.factor.passkey.added",
             Self::PasskeyRemoved => "auth.factor.passkey.removed",
             Self::TotpChecked => "auth.factor.totp.checked",
+            Self::PasskeyChecked => "auth.factor.passkey.checked",
         }
     }
 }

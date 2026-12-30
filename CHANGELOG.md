@@ -11,6 +11,15 @@
 
 ## [Unreleased]
 
+### Added (0.11.1)
+
+- `Gatekeeper::action_challenge` and `Gatekeeper::check_passkey`: a passkey
+  as proof for one dangerous action by the signed-in account, bound to its
+  session and the action text, with the person verified. Every check for a
+  signed-in account is audited as `auth.factor.passkey.checked`; a guest is
+  refused before that.
+- Re-exported from auth-gate: `Assertion`, `Challenge`.
+
 ### Changed
 
 - Requires auth-gate 0.6: sign-in limits in place of the account lock.

@@ -63,7 +63,9 @@ Every public item of the 0.10 API. The rustdoc on
 | `login_form(&Cleared, &Visit) -> FormToken` | the login form's CSRF token and pre-session cookie |
 | `login(&Cleared, &Visit, LoginForm) -> Login` | `SignedIn`, `SecondFactor`, `Failed` |
 | `second_factor(&Cleared, &Visit, CodeForm) -> Login` | the code form |
-| `check_totp(&Cleared, &Visit, code) -> Result<(), LoginFailed>` | a fresh code from the signed-in account before a dangerous action, counted like a sign-in and audited |
+| `check_totp(&Cleared, &Visit, code) -> Result<(), LoginFailed>` | a fresh code from the signed-in account before a dangerous action, on its own count, audited |
+| `action_challenge(&Cleared, action) -> Result<Challenge, LoginFailed>` | a challenge for a passkey proof of one action: once, for 60 seconds, bound to the session and the action text (the page must name the action; the passkey prompt doesn't) |
+| `check_passkey(&Cleared, &Visit, &RelyingParty, action, Assertion) -> Result<(), LoginFailed>` | the proof, with the person verified, the account's own passkey and its counter moving forward; its own count; audited as `auth.factor.passkey.checked` |
 | `login_passkey(&Cleared, &Visit, &RelyingParty, PasskeyForm) -> Login` | passkey sign-in |
 | `logout(Cleared, &Visit, csrf) -> Result<SignedOut, Refusal>` | sign-out |
 | `csrf_token(&Cleared)`, `check_csrf(&Cleared, &Visit, token)` | CSRF for signed-in forms |
