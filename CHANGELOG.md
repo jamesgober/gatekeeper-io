@@ -11,15 +11,6 @@
 
 ## [Unreleased]
 
-### Added (0.11.1)
-
-- `Gatekeeper::action_challenge` and `Gatekeeper::check_passkey`: a passkey
-  as proof for one dangerous action by the signed-in account, bound to its
-  session and the action text, with the person verified. Every check for a
-  signed-in account is audited as `auth.factor.passkey.checked`; a guest is
-  refused before that.
-- Re-exported from auth-gate: `Assertion`, `Challenge`.
-
 ### Changed
 
 - Requires auth-gate 0.6: sign-in limits in place of the account lock.
@@ -32,12 +23,17 @@
 
 ### Added
 
+- `Gatekeeper::action_challenge` and `Gatekeeper::check_passkey`: a passkey
+  as proof for one dangerous action by the signed-in account, bound to its
+  session and the action text, with the person verified. Every check for a
+  signed-in account is audited as `auth.factor.passkey.checked`; a guest is
+  refused before that.
 - `KNOWN_BROWSER_COOKIE` (`__Host-known`): set with the session cookie at
   every sign-in, for a year, and read at the next one. It gives the browser
   its own allowance under the sign-in limits, and opens no session.
 - `Gatekeeper::forget_known_addresses`, for account deletion.
 - Re-exported from auth-gate: `PeerTrust`, `ThrottlePolicy`,
-  `ThrottleStore`, `MemoryThrottle`.
+  `ThrottleStore`, `MemoryThrottle`, `Assertion`, `Challenge`.
 
 ---
 
