@@ -48,6 +48,9 @@ pub enum AuditAction {
     PasskeyAdded,
     /// A passkey was removed.
     PasskeyRemoved,
+    /// A signed-in account was asked for a fresh authenticator code
+    /// (outcome: success or denied).
+    TotpChecked,
 }
 
 impl AuditAction {
@@ -69,6 +72,7 @@ impl AuditAction {
             Self::RecoveryCodesIssued => "auth.factor.recovery.issued",
             Self::PasskeyAdded => "auth.factor.passkey.added",
             Self::PasskeyRemoved => "auth.factor.passkey.removed",
+            Self::TotpChecked => "auth.factor.totp.checked",
         }
     }
 }
