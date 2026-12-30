@@ -50,6 +50,7 @@
 - **Passwords, codes, passkeys** - Argon2id, TOTP and recovery codes, and WebAuthn, through auth-gate.
 - **CSRF on both forms** - the login form is bound to a pre-session cookie, signed-in forms to the session.
 - **Uniform failures** - the same message and the same work whether or not an account exists.
+- **Limits that never lock** - wrong passwords are limited by address and name, and a name under guessing is rationed, never locked. A browser that signed in before (the `__Host-known` cookie) and an address the account signed in from have allowances of their own.
 
 ### **Operations**
 - **Audit** - sign-ins, failures, bans, role and factor changes go into a keyed hash chain.
@@ -159,7 +160,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.10.2` - on web-net 0.16, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
+**Current Version:** `0.11.0` - on web-net 0.16, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.
@@ -210,6 +211,11 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 <details>
   <summary><b>The session cookie name is refused at build?</b></summary>
     <p>It must start with <code>__Host-</code>, so a sibling subdomain cannot plant one.</p>
+</details>
+
+<details>
+  <summary><b>Sign-in limits behind a proxy?</b></summary>
+    <p>Say <code>.peer_trust(PeerTrust::Real)</code> only when <code>Visit</code>'s peer is the client's own address. With <code>PeerTrust::Unknown</code> there's only one bucket, so one stranger takes every place from an owner on a new browser. The gate reports <code>SignalKind::AddressesNotTrusted</code> once at build. More than one node: <code>.throttle_store(shared)</code>.</p>
 </details>
 
 ---

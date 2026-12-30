@@ -86,10 +86,10 @@ pub use access_gate::{
     SchemaError, Status, Subject,
 };
 pub use auth_gate::{
-    self, Actor, AuthError, ClientChange, Clock, Decision, GateKeys, IdentityStore, LockoutPolicy,
-    ManualClock, MemoryIdentities, MemorySessions, MemorySignals, PasswordPolicy, RelyingParty,
-    SessionPolicy, SessionStore, Signal, SignalKind, SignalSink, Standing, StoreError, UnixTime,
-    UserId,
+    self, Actor, AuthError, ClientChange, Clock, Decision, GateKeys, IdentityStore, ManualClock,
+    MemoryIdentities, MemorySessions, MemorySignals, MemoryThrottle, PasswordPolicy, PeerTrust,
+    RelyingParty, SessionPolicy, SessionStore, Signal, SignalKind, SignalSink, Standing,
+    StoreError, ThrottlePolicy, ThrottleStore, UnixTime, UserId,
 };
 
 pub use crate::{
@@ -98,8 +98,8 @@ pub use crate::{
     },
     gatekeeper::{
         AttributeSource, Authenticator, CodeForm, EveryoneGuest, FormToken, Gatekeeper,
-        GatekeeperBuilder, Login, LoginFailed, LoginFailure, LoginForm, PRE_SESSION_COOKIE,
-        PasskeyForm, SecondFactor, SignedIn, SignedOut,
+        GatekeeperBuilder, KNOWN_BROWSER_COOKIE, Login, LoginFailed, LoginFailure, LoginForm,
+        PRE_SESSION_COOKIE, PasskeyForm, SecondFactor, SignedIn, SignedOut,
     },
     keys::keys_from_vault,
     refusal::{Refusal, RefusalKind},

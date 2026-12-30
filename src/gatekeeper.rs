@@ -7,9 +7,10 @@ use access_gate::{Attrs, Resource, Rule, Schema, authorize_with};
 use audit_trail::Outcome;
 use auth_gate::{
     Actor, AuthError, AuthGate, AuthGateBuilder, Authentication, Clock, EndReason, FailureReason,
-    GateKeys, IdentityStore, LockoutPolicy, MemorySignals, PasswordPolicy, Presented,
+    GateKeys, IdentityStore, MemorySignals, PasswordPolicy, PeerTrust, Presented,
     Refusal as AuthRefusal, RelyingParty, SessionPolicy, SessionStore, SessionToken, SignIn,
-    Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock, UserId, Verified,
+    Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock, ThrottlePolicy,
+    ThrottleStore, UserId, Verified,
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
@@ -20,13 +21,19 @@ use crate::{
     refusal::{Refusal, RefusalKind},
     stage::{Cleared, Identified, Identity, Inspected},
     subject,
-    visit::{Locator, Visit},
+    visit::{Located, Locator, Visit},
 };
 
 /// The cookie that binds a guest's login-form CSRF token. It holds 32
 /// random bytes and nothing is stored for it on the server, so a flood of
 /// visitors cannot fill the session store.
 pub const PRE_SESSION_COOKIE: &str = "__Host-pre";
+
+/// The known-browser cookie: set at every sign-in for
+/// [`auth_gate::DEVICE_TTL`], it gives the browser its own allowance at the
+/// next sign-in to the same account, so a stranger's wrong passwords never
+/// hold it out. It opens no session, and survives sign-out.
+pub const KNOWN_BROWSER_COOKIE: &str = "__Host-known";
 
 /// Authentication at the core, for every request.
 pub trait Authenticator: Send + Sync {
@@ -167,8 +174,9 @@ impl SignedIn {
         self.user
     }
 
-    /// The `Set-Cookie` values to send: the new session cookie, and the
-    /// pre-session cookie cleared.
+    /// The `Set-Cookie` values to send: the new session cookie, the
+    /// known-browser cookie ([`KNOWN_BROWSER_COOKIE`]), and the pre-session
+    /// cookie cleared.
     pub fn set_cookies(&self) -> impl Iterator<Item = &str> {
         self.cookies.iter().map(String::as_str)
     }
@@ -328,9 +336,29 @@ impl GatekeeperBuilder {
         self
     }
 
-    /// Automatic locking.
-    pub fn lockout_policy(mut self, policy: LockoutPolicy) -> Self {
-        self.auth = self.auth.lockout_policy(policy);
+    /// The sign-in limits, as [`AuthGateBuilder::throttle_policy`].
+    pub fn throttle_policy(mut self, policy: ThrottlePolicy) -> Self {
+        self.auth = self.auth.throttle_policy(policy);
+        self
+    }
+
+    /// Where the sign-in limits are counted, as
+    /// [`AuthGateBuilder::throttle_store`]. More than one node: one shared
+    /// store.
+    pub fn throttle_store(mut self, store: Arc<dyn ThrottleStore>) -> Self {
+        self.auth = self.auth.throttle_store(store);
+        self
+    }
+
+    /// Whether [`Visit`]'s peer is the real client address, as
+    /// [`AuthGateBuilder::peer_trust`]. Say [`PeerTrust::Real`] when the
+    /// server reads the address from the connection with no proxy in front,
+    /// or from a header that a proxy you run sets. The default,
+    /// [`PeerTrust::Unknown`], leaves the limits by address off: with
+    /// `PeerTrust::Unknown` there's only one bucket, so one stranger takes
+    /// every place from an owner on a new browser.
+    pub fn peer_trust(mut self, trust: PeerTrust) -> Self {
+        self.auth = self.auth.peer_trust(trust);
         self
     }
 
@@ -476,10 +504,15 @@ impl Gatekeeper {
     }
 
     fn presented<'a>(&self, visit: &Visit<'a>) -> Presented<'a> {
+        let known = match visit.cookie(KNOWN_BROWSER_COOKIE) {
+            Located::Found(v) => Some(v),
+            Located::Absent | Located::Ambiguous => None,
+        };
         Presented::new()
             .peer(visit.peer)
             .user_agent(visit.user_agent)
             .token(self.locator.locate(visit))
+            .device(known)
     }
 
     // ------------------------------------------------------- the two gates
@@ -891,12 +924,20 @@ impl Gatekeeper {
             src.load(user, &self.schema, &mut attrs)?;
         }
         let payload = subject::encode(self.fingerprint, perms, account.tenant, &attrs)?;
+        let known = self.auth.device_token(&v)?;
         let issued = self.auth.issue(v, payload, &self.presented(visit))?;
-        let mut cookies = Vec::with_capacity(2);
+        let mut cookies = Vec::with_capacity(3);
         if let Some(name) = self.locator.cookie_name() {
             let max_age = self.auth.session_policy().absolute.as_secs().max(1);
             let c = cookie_net::session_cookie(name, issued.token.as_str(), max_age)
                 .map_err(|_| AuthError::InvalidInput("session cookie"))?;
+            cookies.push(c.encode());
+            let c = cookie_net::session_cookie(
+                KNOWN_BROWSER_COOKIE,
+                known.as_str(),
+                auth_gate::DEVICE_TTL.as_secs(),
+            )
+            .map_err(|_| AuthError::InvalidInput("known-browser cookie"))?;
             cookies.push(c.encode());
         }
         if let Ok(c) = SetCookie::delete(PRE_SESSION_COOKIE) {
@@ -1165,6 +1206,17 @@ impl Gatekeeper {
             Outcome::Success,
         ));
         Ok(())
+    }
+
+    /// Forget the addresses an account signed in from, as
+    /// [`AuthGate::forget_known_addresses`]. They are personal data: call
+    /// this when you delete the account.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::Store`].
+    pub fn forget_known_addresses(&self, user: UserId) -> Result<(), AuthError> {
+        self.auth.forget_known_addresses(user)
     }
 }
 

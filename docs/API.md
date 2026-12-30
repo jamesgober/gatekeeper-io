@@ -45,7 +45,7 @@ Every public item of the 0.10 API. The rustdoc on
 |---|---|
 | `trait Authenticator { fn authenticate(&self, Inspected, &Visit) -> Result<Identified, Refusal> }` | authentication on the core |
 | `EveryoneGuest` | a starter `Authenticator`: everyone is a guest |
-| `Gatekeeper::builder(Schema, GateKeys)?` | `identities`, `sessions`, `signals`, `audit`, `attributes`, `clock`, `locator`, `origin` (required), `password_policy`, `session_policy`, `lockout_policy`, `build` |
+| `Gatekeeper::builder(Schema, GateKeys)?` | `identities`, `sessions`, `signals`, `audit`, `attributes`, `clock`, `locator`, `origin` (required), `password_policy`, `session_policy`, `throttle_policy`, `throttle_store`, `peer_trust`, `build` |
 | `keys_from_vault(&KeyVault, KeyHandle) -> Result<GateKeys>` | keys from the master secret |
 
 ### Authorization
@@ -73,6 +73,7 @@ Every public item of the 0.10 API. The rustdoc on
 | Item | Purpose |
 |---|---|
 | `create_account`, `set_standing`, `set_roles`, `change_password`, `enroll_totp`, `confirm_totp`, `remove_totp`, `new_recovery_codes`, `register_passkey`, `remove_passkey`, `sign_out_everywhere` | audited account, factor, and session changes |
+| `forget_known_addresses(UserId)` | forget the addresses an account signed in from (personal data); call it when deleting the account |
 
 ## Request facts
 
@@ -81,6 +82,8 @@ Every public item of the 0.10 API. The rustdoc on
 ## Results
 
 `Refusal` (`kind`, `status`: 401, 403, or 503; `set_cookie`, only on authentication refusals), `RefusalKind`, `FormToken`, `Login`, `SignedIn` (`user`, `set_cookies`, `token`), `SecondFactor`, `LoginFailed`, `LoginFailure`, `SignedOut`.
+
+Cookies: `DEFAULT_COOKIE` (`__Host-sid`, the session), `PRE_SESSION_COOKIE` (`__Host-pre`, the login form), and `KNOWN_BROWSER_COOKIE` (`__Host-known`, set at every sign-in for a year; it gives the browser its own allowance under the sign-in limits and opens no session).
 
 ## Audit
 

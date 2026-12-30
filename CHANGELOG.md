@@ -11,6 +11,25 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Requires auth-gate 0.6: sign-in limits in place of the account lock.
+  `GatekeeperBuilder::lockout_policy` is gone; `throttle_policy`,
+  `throttle_store` and `peer_trust` take its place. Say
+  `peer_trust(PeerTrust::Real)` where `Visit`'s peer is the client's own
+  address.
+- A refused sign-in shows "That didn't work. If you're sure, wait a minute
+  or use a browser you've signed in with before."
+
+### Added
+
+- `KNOWN_BROWSER_COOKIE` (`__Host-known`): set with the session cookie at
+  every sign-in, for a year, and read at the next one. It gives the browser
+  its own allowance under the sign-in limits, and opens no session.
+- `Gatekeeper::forget_known_addresses`, for account deletion.
+- Re-exported from auth-gate: `PeerTrust`, `ThrottlePolicy`,
+  `ThrottleStore`, `MemoryThrottle`.
+
 ---
 
 ## [0.10.2] - 2026-12-30
