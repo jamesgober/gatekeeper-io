@@ -13,6 +13,22 @@
 
 ---
 
+## [0.10.2] - 2026-12-30
+
+### Changed
+
+- Requires auth-gate 0.5.4: `check_totp` has its own count,
+  `auth_gate::STEP_UP_CHECKS` checks per `auth_gate::STEP_UP_PERIOD`, right
+  or wrong, and never locks the account. Failed sign-ins don't use it up,
+  and a sign-in lock doesn't refuse it. Passkey sign-in no longer waits out
+  a sign-in lock either.
+- The `check_totp` docs say which checks are audited: every check for a
+  signed-in account. A guest is refused before that.
+
+See [`docs/release/v0.10.2.md`](./docs/release/v0.10.2.md).
+
+---
+
 ## [0.10.1] - 2026-12-30
 
 ### Added

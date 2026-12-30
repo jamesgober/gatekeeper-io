@@ -132,7 +132,7 @@ fn a_fresh_code_passes_once_and_is_audited() {
 }
 
 #[test]
-fn wrong_codes_lock_the_account() {
+fn checks_are_capped_per_period() {
     let s = site();
     let (cookie, secret) = signed_in(&s);
     let stage = cleared(&s, &cookie);
@@ -142,7 +142,7 @@ fn wrong_codes_lock_the_account() {
     } else {
         "000000"
     };
-    for _ in 0..LockoutPolicy::default().failures {
+    for _ in 0..auth_gate::STEP_UP_CHECKS {
         let r = s.gk.check_totp(&stage, &post(&cookie), wrong).unwrap_err();
         assert_eq!(
             r.reason(),

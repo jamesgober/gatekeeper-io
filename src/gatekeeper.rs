@@ -740,14 +740,14 @@ impl Gatekeeper {
     }
 
     /// Ask the signed-in account for a fresh authenticator code, for example
-    /// before a dangerous action, as [`AuthGate::check_totp`]: wrong codes
-    /// count like wrong sign-ins (the same limit and lock), a code works
-    /// once, and recovery codes are not accepted. Every check is audited
-    /// (`auth.factor.totp.checked`). Check the form's CSRF token first
+    /// before a dangerous action, as [`AuthGate::check_totp`]: each account
+    /// gets [`auth_gate::STEP_UP_CHECKS`] checks per
+    /// [`auth_gate::STEP_UP_PERIOD`], right or wrong, on a count of its own
+    /// (failed sign-ins don't use it up, and a sign-in lock doesn't refuse
+    /// it). A code works once, and recovery codes are not accepted. Every
+    /// check for a signed-in account is audited (`auth.factor.totp.checked`);
+    /// a guest is refused before that. Check the form's CSRF token first
     /// ([`check_csrf`](Self::check_csrf), or web-net does).
-    ///
-    /// A right code also clears the failure count, the one sign-ins share,
-    /// as a finished sign-in does.
     ///
     /// The answer is good for this request only: run the one action it
     /// guards in the same request, and do not keep it as a pass for later
