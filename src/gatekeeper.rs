@@ -1301,6 +1301,10 @@ impl Gatekeeper {
     /// again, or the link from a password-reset email. Never from a session
     /// alone, or a stolen session could take the account.
     ///
+    /// Audited as `auth.password.changed`, also when the password changed
+    /// but the sessions could not be ended ([`AuthError::SessionsLeft`]):
+    /// then end them with [`sign_out_everywhere`](Self::sign_out_everywhere).
+    ///
     /// # Errors
     ///
     /// As [`AuthGate::change_password`].
@@ -1310,9 +1314,22 @@ impl Gatekeeper {
         new_password: &str,
         visit: &Visit<'_>,
     ) -> Result<Option<String>, AuthError> {
-        let known = self
+        let known = match self
             .auth
-            .change_password(user, new_password, &self.presented(visit))?;
+            .change_password(user, new_password, &self.presented(visit))
+        {
+            Ok(known) => known,
+            Err(e @ AuthError::SessionsLeft(_)) => {
+                self.audit.record(&AuditEvent::new(
+                    Some(user),
+                    AuditAction::PasswordChanged,
+                    format!("user={user} sessions=left"),
+                    Outcome::Error,
+                ));
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         self.audit.record(&AuditEvent::new(
             Some(user),
             AuditAction::PasswordChanged,
