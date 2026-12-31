@@ -11,18 +11,50 @@
 
 ## [Unreleased]
 
+---
+
+## [0.11.0] - 2026-12-30
+
+Update if strangers can reach your login page.
+
+### Before you update
+
+- **The sign-in counts leave the identity store.** Each process now counts
+  in memory on its own until you pass one shared `throttle_store`, and a
+  restart forgets the counts.
+- **With the default `PeerTrust::Unknown`, one account gets about 2,900
+  checked guesses a day** from a single address. Say
+  `peer_trust(PeerTrust::Real)` where `Visit`'s peer is the client's own
+  address.
+- **`SignalKind::AccountLocked` is no longer reported.** Watch
+  `NameUnderPressure`, `SourcePaused` and `CodeStepLocked` instead.
+- **Everyone signs in once first.** Right after the update no browser and no
+  address is known yet. People who are signed in can get the known-browser
+  cookie with `confirm_password`.
+
 ### Changed
 
 - Requires auth-gate 0.6: sign-in limits in place of the account lock.
   `GatekeeperBuilder::lockout_policy` is gone; `throttle_policy`,
-  `throttle_store` and `peer_trust` take its place. Say
-  `peer_trust(PeerTrust::Real)` where `Visit`'s peer is the client's own
-  address.
+  `throttle_store` and `peer_trust` take its place.
+- `change_password(user, password, &visit)` returns the known-browser
+  `Set-Cookie`: the browser that changed the password stays known, and
+  every other one and every session ends. Call it only after a proof of
+  identity, never from a bare session.
 - A refused sign-in shows "That didn't work. If you're sure, wait a minute
   or use a browser you've signed in with before."
+- With web-net, a request without a peer address counts as `0.0.0.0`, which
+  the sign-in limits don't use; with `PeerTrust::Real` the gate reports
+  `AddressesNotTrusted` once.
 
 ### Added
 
+- `Gatekeeper::confirm_password(&cleared, &visit, password)`: a signed-in
+  account types its password once and the browser becomes known, for
+  people signed in from before the update. Audited as
+  `auth.password.confirmed` (`AuditAction::PasswordConfirmed`).
+- `SignedIn::known_browser`, the known-browser token for clients without
+  cookies.
 - `Gatekeeper::action_challenge` and `Gatekeeper::check_passkey`: a passkey
   as proof for one dangerous action by the signed-in account, bound to its
   session and the action text, with the person verified. Every check for a
@@ -30,10 +62,14 @@
   refused before that.
 - `KNOWN_BROWSER_COOKIE` (`__Host-known`): set with the session cookie at
   every sign-in, for a year, and read at the next one. It gives the browser
-  its own allowance under the sign-in limits, and opens no session.
+  its own allowance under the sign-in limits, and opens no session. One
+  browser holds one, for the last account that signed in on it.
 - `Gatekeeper::forget_known_addresses`, for account deletion.
 - Re-exported from auth-gate: `PeerTrust`, `ThrottlePolicy`,
-  `ThrottleStore`, `MemoryThrottle`, `Assertion`, `Challenge`.
+  `ThrottleStore`, `ThrottleKey`, `ThrottleKind`, `Pool`, `Place`, `Take`,
+  `MemoryThrottle`, `Assertion`, `Challenge`.
+
+See [`docs/release/v0.11.0.md`](./docs/release/v0.11.0.md).
 
 ---
 

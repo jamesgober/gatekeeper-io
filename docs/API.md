@@ -14,7 +14,7 @@
 </div>
 <br>
 
-Every public item of the 0.10 API. The rustdoc on
+Every public item of the 0.11 API. The rustdoc on
 [docs.rs](https://docs.rs/gatekeeper-io) has each item with an example.
 
 - [Stages (`gatekeeper_io::stage`, re-exported)](#stages-gatekeeper_iostage-re-exported)
@@ -74,7 +74,9 @@ Every public item of the 0.10 API. The rustdoc on
 
 | Item | Purpose |
 |---|---|
-| `create_account`, `set_standing`, `set_roles`, `change_password`, `enroll_totp`, `confirm_totp`, `remove_totp`, `new_recovery_codes`, `register_passkey`, `remove_passkey`, `sign_out_everywhere` | audited account, factor, and session changes |
+| `change_password(UserId, password, &Visit) -> Result<Option<String>>` | after a proof of identity only: ends every session and other known browser, and returns the `Set-Cookie` that keeps this browser known (`None` without cookie sessions); audited |
+| `confirm_password(&Cleared, &Visit, password) -> Result<Option<String>, LoginFailed>` | a signed-in account types its password once and the browser becomes known; audited as `auth.password.confirmed` |
+| `create_account`, `set_standing`, `set_roles`, `enroll_totp`, `confirm_totp`, `remove_totp`, `new_recovery_codes`, `register_passkey`, `remove_passkey`, `sign_out_everywhere` | audited account, factor, and session changes |
 | `forget_known_addresses(UserId)` | forget the addresses an account signed in from (personal data); call it when deleting the account |
 
 ## Request facts
@@ -83,15 +85,15 @@ Every public item of the 0.10 API. The rustdoc on
 
 ## Results
 
-`Refusal` (`kind`, `status`: 401, 403, or 503; `set_cookie`, only on authentication refusals), `RefusalKind`, `FormToken`, `Login`, `SignedIn` (`user`, `set_cookies`, `token`), `SecondFactor`, `LoginFailed`, `LoginFailure`, `SignedOut`.
+`Refusal` (`kind`, `status`: 401, 403, or 503; `set_cookie`, only on authentication refusals), `RefusalKind`, `FormToken`, `Login`, `SignedIn` (`user`, `set_cookies`, `token`, `known_browser`), `SecondFactor`, `LoginFailed`, `LoginFailure`, `SignedOut`.
 
-Cookies: `DEFAULT_COOKIE` (`__Host-sid`, the session), `PRE_SESSION_COOKIE` (`__Host-pre`, the login form), and `KNOWN_BROWSER_COOKIE` (`__Host-known`, set at every sign-in for a year; it gives the browser its own allowance under the sign-in limits and opens no session).
+Cookies: `DEFAULT_COOKIE` (`__Host-sid`, the session), `PRE_SESSION_COOKIE` (`__Host-pre`, the login form), and `KNOWN_BROWSER_COOKIE` (`__Host-known`, set at every sign-in, password change and password confirm for a year; `SignedIn::known_browser` gives the token to clients without cookies; it gives the browser its own allowance under the sign-in limits and opens no session).
 
 ## Audit
 
 `AuditLog` (trait), `RingSink` (bounded memory sink), `MEMORY_AUDIT_RECORDS`, `ChainAudit<S>` (an audit-trail chain under keyed BLAKE3; `memory`, `records`, `actions`, `failures`), `AuditEvent`, `AuditAction`, `KeyedBlake3`.
 
-The crate also re-exports the access-gate and auth-gate types a service needs (`Schema`, `Rule`, `Resource`, `Standing`, `GateKeys`, the stores, signals).
+The crate also re-exports the access-gate and auth-gate types a service needs (`Schema`, `Rule`, `Resource`, `Standing`, `GateKeys`, the stores, signals, and the sign-in limits: `PeerTrust`, `ThrottlePolicy`, `ThrottleStore`, `ThrottleKey`, `ThrottleKind`, `Pool`, `Place`, `Take`, `MemoryThrottle`).
 
 ## Feature `web-net` (web-net 0.16)
 
