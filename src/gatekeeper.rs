@@ -7,10 +7,10 @@ use access_gate::{Attrs, Resource, Rule, Schema, authorize_with};
 use audit_trail::Outcome;
 use auth_gate::{
     Actor, Assertion, AuthError, AuthGate, AuthGateBuilder, Authentication, Challenge, Clock,
-    EndReason, FailureReason, GateKeys, IdentityStore, MemorySignals, PasswordPolicy, PeerTrust,
-    Presented, Refusal as AuthRefusal, RelyingParty, SessionId, SessionPolicy, SessionStore,
-    SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock,
-    ThrottlePolicy, ThrottleStore, UserId, Verified,
+    DeviceToken, EndReason, FailureReason, GateKeys, IdentityStore, MemorySignals, PasswordPolicy,
+    PeerTrust, Presented, Refusal as AuthRefusal, RelyingParty, SessionId, SessionPolicy,
+    SessionStore, SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing, StoreError,
+    SystemClock, ThrottlePolicy, ThrottleStore, UserId, Verified,
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
@@ -164,6 +164,7 @@ pub enum Login {
 pub struct SignedIn {
     user: UserId,
     token: SessionToken,
+    known: DeviceToken,
     cookies: Vec<String>,
 }
 
@@ -185,6 +186,15 @@ impl SignedIn {
     #[must_use]
     pub fn token(&self) -> &str {
         self.token.as_str()
+    }
+
+    /// The known-browser token, for clients without cookies that keep it
+    /// themselves and send it back as the [`KNOWN_BROWSER_COOKIE`] cookie.
+    /// A browser holds one such cookie: signing in to a second account
+    /// replaces the first account's.
+    #[must_use]
+    pub fn known_browser(&self) -> &str {
+        self.known.as_str()
     }
 }
 
@@ -1024,13 +1034,9 @@ impl Gatekeeper {
             let c = cookie_net::session_cookie(name, issued.token.as_str(), max_age)
                 .map_err(|_| AuthError::InvalidInput("session cookie"))?;
             cookies.push(c.encode());
-            let c = cookie_net::session_cookie(
-                KNOWN_BROWSER_COOKIE,
-                known.as_str(),
-                auth_gate::DEVICE_TTL.as_secs(),
-            )
-            .map_err(|_| AuthError::InvalidInput("known-browser cookie"))?;
-            cookies.push(c.encode());
+        }
+        if let Some(c) = self.known_cookie(&known)? {
+            cookies.push(c);
         }
         if let Ok(c) = SetCookie::delete(PRE_SESSION_COOKIE) {
             cookies.push(c.encode());
@@ -1044,6 +1050,7 @@ impl Gatekeeper {
         Ok(SignedIn {
             user,
             token: issued.token,
+            known,
             cookies,
         })
     }
@@ -1284,20 +1291,101 @@ impl Gatekeeper {
         self.audited(user, by, AuditAction::SignOutEverywhere, &detail, res)
     }
 
-    /// Change a password; every session of the account ends.
+    /// Change a password. Every session of the account and every other
+    /// known browser end; the browser in `visit` stays known, and the
+    /// `Set-Cookie` value for it ([`KNOWN_BROWSER_COOKIE`]) comes back, so
+    /// the owner who changes the password during an attack still gets
+    /// straight in. `None` when sessions don't use cookies.
+    ///
+    /// Call it only after a proof of identity: the old password, typed
+    /// again, or the link from a password-reset email. Never from a session
+    /// alone, or a stolen session could take the account.
     ///
     /// # Errors
     ///
     /// As [`AuthGate::change_password`].
-    pub fn change_password(&self, user: UserId, new_password: &str) -> Result<(), AuthError> {
-        self.auth.change_password(user, new_password)?;
+    pub fn change_password(
+        &self,
+        user: UserId,
+        new_password: &str,
+        visit: &Visit<'_>,
+    ) -> Result<Option<String>, AuthError> {
+        let known = self
+            .auth
+            .change_password(user, new_password, &self.presented(visit))?;
         self.audit.record(&AuditEvent::new(
             Some(user),
             AuditAction::PasswordChanged,
             format!("user={user}"),
             Outcome::Success,
         ));
-        Ok(())
+        self.known_cookie(&known)
+    }
+
+    /// Make the browser known for somebody already signed in, after they
+    /// type their password again, as [`AuthGate::confirm_password`]: for
+    /// people who were signed in before the update to 0.11 and so have no
+    /// known-browser cookie yet. Returns the `Set-Cookie` value, or `None`
+    /// when sessions don't use cookies. Audited as
+    /// `auth.password.confirmed`.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Credentials`] with the reason for a wrong password or
+    /// a used-up count, [`LoginFailure::Unavailable`] when a store could not
+    /// answer.
+    pub fn confirm_password(
+        &self,
+        stage: &Cleared,
+        visit: &Visit<'_>,
+        password: &str,
+    ) -> Result<Option<String>, LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        let res = self
+            .auth
+            .confirm_password(user, session, password, &self.presented(visit));
+        let (outcome, detail) = match &res {
+            Ok(_) => (Outcome::Success, format!("user={user}")),
+            Err(f) if f.reason() == FailureReason::Unavailable => (
+                Outcome::Error,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+            Err(f) => (
+                Outcome::Denied,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+        };
+        self.audit.record(&AuditEvent::new(
+            Some(user),
+            AuditAction::PasswordConfirmed,
+            detail,
+            outcome,
+        ));
+        match res {
+            Ok(known) => self.known_cookie(&known).map_err(|_| LoginFailed {
+                reason: LoginFailure::Unavailable,
+            }),
+            Err(f) if f.reason() == FailureReason::Unavailable => Err(LoginFailed {
+                reason: LoginFailure::Unavailable,
+            }),
+            Err(f) => Err(LoginFailed {
+                reason: LoginFailure::Credentials(f.reason()),
+            }),
+        }
+    }
+
+    fn known_cookie(&self, known: &DeviceToken) -> Result<Option<String>, AuthError> {
+        if self.locator.cookie_name().is_none() {
+            return Ok(None);
+        }
+        let c = cookie_net::session_cookie(
+            KNOWN_BROWSER_COOKIE,
+            known.as_str(),
+            auth_gate::DEVICE_TTL.as_secs(),
+        )
+        .map_err(|_| AuthError::InvalidInput("known-browser cookie"))?;
+        Ok(Some(c.encode()))
     }
 
     /// Forget the addresses an account signed in from, as

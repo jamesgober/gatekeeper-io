@@ -88,8 +88,9 @@ pub use access_gate::{
 pub use auth_gate::{
     self, Actor, Assertion, AuthError, Challenge, ClientChange, Clock, Decision, GateKeys,
     IdentityStore, ManualClock, MemoryIdentities, MemorySessions, MemorySignals, MemoryThrottle,
-    PasswordPolicy, PeerTrust, RelyingParty, SessionPolicy, SessionStore, Signal, SignalKind,
-    SignalSink, Standing, StoreError, ThrottlePolicy, ThrottleStore, UnixTime, UserId,
+    PasswordPolicy, PeerTrust, Place, Pool, RelyingParty, SessionPolicy, SessionStore, Signal,
+    SignalKind, SignalSink, Standing, StoreError, Take, ThrottleKey, ThrottleKind, ThrottlePolicy,
+    ThrottleStore, UnixTime, UserId,
 };
 
 pub use crate::{
