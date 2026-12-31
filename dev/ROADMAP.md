@@ -14,9 +14,10 @@
 | 0.10.0 | done | web-net 0.16 (serve-net 0.12) |
 | 0.10.1 | done | `check_totp`: a fresh authenticator code from the signed-in account, counted and audited |
 | 0.10.2 | done | on auth-gate 0.5.4: the step-up check has its own count |
-| 0.11.0 | next | the schema as configuration (same compile as code); a guest output-cache hook (who may be served from cache); role changes that refresh live sessions instead of ending them |
-| 0.12.0 | | a one-call login page and submit (Tier 1 for sign-in); wire the security bridge to the in-process event bus once it exists; per-source scoring hooks for the connection gate |
-| 0.13.x | | polish and freeze |
+| 0.11.0 | next | on auth-gate 0.6: sign-in limits in place of the account lock, the known-browser cookie; a passkey as proof for one dangerous action (`action_challenge`, `check_passkey`) |
+| 0.12.0 | | the schema as configuration (same compile as code); a guest output-cache hook (who may be served from cache); role changes that refresh live sessions instead of ending them |
+| 0.13.0 | | a one-call login page and submit (Tier 1 for sign-in); wire the security bridge to the in-process event bus once it exists; per-source scoring hooks for the connection gate |
+| 0.14.x | | polish and freeze |
 | 1.0.0 | maintainer's call | after real use end to end and an adversarial review |
 
 ## Publishing order

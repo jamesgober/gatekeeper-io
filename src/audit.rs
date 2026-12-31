@@ -34,6 +34,9 @@ pub enum AuditAction {
     RolesChanged,
     /// A password changed.
     PasswordChanged,
+    /// A signed-in account typed its password again to make the browser
+    /// known (outcome: success, denied, or error).
+    PasswordConfirmed,
     /// An account was created.
     AccountCreated,
     /// A TOTP secret was enrolled (or a replacement started).
@@ -51,6 +54,9 @@ pub enum AuditAction {
     /// A signed-in account was asked for a fresh authenticator code
     /// (outcome: success or denied).
     TotpChecked,
+    /// A signed-in account was asked for a passkey proof of one action
+    /// (outcome: success, denied, or error).
+    PasskeyChecked,
 }
 
 impl AuditAction {
@@ -65,6 +71,7 @@ impl AuditAction {
             Self::StandingChanged => "auth.standing.changed",
             Self::RolesChanged => "auth.roles.changed",
             Self::PasswordChanged => "auth.password.changed",
+            Self::PasswordConfirmed => "auth.password.confirmed",
             Self::AccountCreated => "auth.account.created",
             Self::TotpEnrolled => "auth.factor.totp.enrolled",
             Self::TotpConfirmed => "auth.factor.totp.confirmed",
@@ -73,6 +80,7 @@ impl AuditAction {
             Self::PasskeyAdded => "auth.factor.passkey.added",
             Self::PasskeyRemoved => "auth.factor.passkey.removed",
             Self::TotpChecked => "auth.factor.totp.checked",
+            Self::PasskeyChecked => "auth.factor.passkey.checked",
         }
     }
 }

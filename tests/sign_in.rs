@@ -181,7 +181,9 @@ fn sign_in_then_sign_out() {
             .unwrap();
     let out = s.gk.logout(page, &v, token.as_bytes()).unwrap();
     b.take(out.set_cookie().unwrap());
-    assert!(b.jar.is_empty());
+    // Only the known-browser cookie stays: it opens no session.
+    assert_eq!(b.jar.len(), 1);
+    assert!(b.jar[0].starts_with("__Host-known="));
 
     // The old cookie, replayed, is a guest now.
     let mut replay = Browser::default();

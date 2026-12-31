@@ -3,7 +3,7 @@
 # =============================================================================
 [package]
 name    = "gatekeeper-io"
-version = "0.10.2"
+version = "0.11.0"
 
 # Minimum Supported Rust Version (MSRV)
 rust-version = "1.85"
@@ -58,7 +58,7 @@ web-net = ["dep:web-net"]
 [dependencies]
 # The two gates (first party). Published versions only: never a path
 # dependency in this file.
-auth-gate = "0.5.4"
+auth-gate = "0.6"
 access-gate = "0.5"
 # Signed, session-bound CSRF tokens and the request origin policy.
 csrf-sec = "1.0.0-rc.1"
@@ -79,6 +79,8 @@ web-net = { version = "0.16", optional = true }
 # DEV DEPENDENCIES
 # #################################
 [dev-dependencies]
+# Passkey assertions signed in tests (the same crate the library uses).
+crypt-io = { version = "1.5", default-features = false, features = ["std", "hash-sha2", "sign-ed25519"] }
 # The audit-trail verifier and key-vault in tests.
 audit-trail = { version = "1.2", default-features = false, features = ["alloc"] }
 # Benchmarks only; never linked into the library.

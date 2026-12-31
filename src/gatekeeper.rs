@@ -6,10 +6,11 @@ use std::sync::Arc;
 use access_gate::{Attrs, Resource, Rule, Schema, authorize_with};
 use audit_trail::Outcome;
 use auth_gate::{
-    Actor, AuthError, AuthGate, AuthGateBuilder, Authentication, Clock, EndReason, FailureReason,
-    GateKeys, IdentityStore, LockoutPolicy, MemorySignals, PasswordPolicy, Presented,
-    Refusal as AuthRefusal, RelyingParty, SessionPolicy, SessionStore, SessionToken, SignIn,
-    Signal, SignalKind, SignalSink, Standing, StoreError, SystemClock, UserId, Verified,
+    Actor, Assertion, AuthError, AuthGate, AuthGateBuilder, Authentication, Challenge, Clock,
+    DeviceToken, EndReason, FailureReason, GateKeys, IdentityStore, MemorySignals, PasswordPolicy,
+    PeerTrust, Presented, Refusal as AuthRefusal, RelyingParty, SessionId, SessionPolicy,
+    SessionStore, SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing, StoreError,
+    SystemClock, ThrottlePolicy, ThrottleStore, UserId, Verified,
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
@@ -20,13 +21,19 @@ use crate::{
     refusal::{Refusal, RefusalKind},
     stage::{Cleared, Identified, Identity, Inspected},
     subject,
-    visit::{Locator, Visit},
+    visit::{Located, Locator, Visit},
 };
 
 /// The cookie that binds a guest's login-form CSRF token. It holds 32
 /// random bytes and nothing is stored for it on the server, so a flood of
 /// visitors cannot fill the session store.
 pub const PRE_SESSION_COOKIE: &str = "__Host-pre";
+
+/// The known-browser cookie: set at every sign-in for
+/// [`auth_gate::DEVICE_TTL`], it gives the browser its own allowance at the
+/// next sign-in to the same account, so a stranger's wrong passwords never
+/// hold it out. It opens no session, and survives sign-out.
+pub const KNOWN_BROWSER_COOKIE: &str = "__Host-known";
 
 /// Authentication at the core, for every request.
 pub trait Authenticator: Send + Sync {
@@ -157,6 +164,7 @@ pub enum Login {
 pub struct SignedIn {
     user: UserId,
     token: SessionToken,
+    known: DeviceToken,
     cookies: Vec<String>,
 }
 
@@ -167,8 +175,9 @@ impl SignedIn {
         self.user
     }
 
-    /// The `Set-Cookie` values to send: the new session cookie, and the
-    /// pre-session cookie cleared.
+    /// The `Set-Cookie` values to send: the new session cookie, the
+    /// known-browser cookie ([`KNOWN_BROWSER_COOKIE`]), and the pre-session
+    /// cookie cleared.
     pub fn set_cookies(&self) -> impl Iterator<Item = &str> {
         self.cookies.iter().map(String::as_str)
     }
@@ -177,6 +186,15 @@ impl SignedIn {
     #[must_use]
     pub fn token(&self) -> &str {
         self.token.as_str()
+    }
+
+    /// The known-browser token, for clients without cookies that keep it
+    /// themselves and send it back as the [`KNOWN_BROWSER_COOKIE`] cookie.
+    /// A browser holds one such cookie: signing in to a second account
+    /// replaces the first account's.
+    #[must_use]
+    pub fn known_browser(&self) -> &str {
+        self.known.as_str()
     }
 }
 
@@ -328,9 +346,29 @@ impl GatekeeperBuilder {
         self
     }
 
-    /// Automatic locking.
-    pub fn lockout_policy(mut self, policy: LockoutPolicy) -> Self {
-        self.auth = self.auth.lockout_policy(policy);
+    /// The sign-in limits, as [`AuthGateBuilder::throttle_policy`].
+    pub fn throttle_policy(mut self, policy: ThrottlePolicy) -> Self {
+        self.auth = self.auth.throttle_policy(policy);
+        self
+    }
+
+    /// Where the sign-in limits are counted, as
+    /// [`AuthGateBuilder::throttle_store`]. More than one node: one shared
+    /// store.
+    pub fn throttle_store(mut self, store: Arc<dyn ThrottleStore>) -> Self {
+        self.auth = self.auth.throttle_store(store);
+        self
+    }
+
+    /// Whether [`Visit`]'s peer is the real client address, as
+    /// [`AuthGateBuilder::peer_trust`]. Say [`PeerTrust::Real`] when the
+    /// server reads the address from the connection with no proxy in front,
+    /// or from a header that a proxy you run sets. The default,
+    /// [`PeerTrust::Unknown`], leaves the limits by address off: with
+    /// `PeerTrust::Unknown` there's only one bucket, so one stranger takes
+    /// every place from an owner on a new browser.
+    pub fn peer_trust(mut self, trust: PeerTrust) -> Self {
+        self.auth = self.auth.peer_trust(trust);
         self
     }
 
@@ -476,10 +514,15 @@ impl Gatekeeper {
     }
 
     fn presented<'a>(&self, visit: &Visit<'a>) -> Presented<'a> {
+        let known = match visit.cookie(KNOWN_BROWSER_COOKIE) {
+            Located::Found(v) => Some(v),
+            Located::Absent | Located::Ambiguous => None,
+        };
         Presented::new()
             .peer(visit.peer)
             .user_agent(visit.user_agent)
             .token(self.locator.locate(visit))
+            .device(known)
     }
 
     // ------------------------------------------------------- the two gates
@@ -810,6 +853,98 @@ impl Gatekeeper {
         })
     }
 
+    /// A challenge for a passkey proof of one dangerous action, for
+    /// `navigator.credentials.get` with `userVerification: "required"`. It
+    /// works once, for [`auth_gate::ACTION_PROOF_TTL`], and only for this
+    /// session and this `action`: a short text naming what the person is
+    /// about to do, the same one [`check_passkey`](Self::check_passkey) is
+    /// given.
+    ///
+    /// What the person sees (Windows Hello, Touch ID, a phone) never names
+    /// the action. The page that asks must say what it is.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Unavailable`] when no random bytes could be had.
+    pub fn action_challenge(
+        &self,
+        stage: &Cleared,
+        action: &str,
+    ) -> Result<Challenge, LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        self.auth
+            .action_challenge(user, session, action)
+            .map_err(|_| LoginFailed {
+                reason: LoginFailure::Unavailable,
+            })
+    }
+
+    /// Check a passkey proof for one dangerous action, as
+    /// [`AuthGate::check_passkey`]: a challenge from
+    /// [`action_challenge`](Self::action_challenge) for the same session and
+    /// `action`, signed by one of the account's passkeys with the person
+    /// verified. Every check for a signed-in account is audited
+    /// (`auth.factor.passkey.checked`); a guest is refused before that.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Credentials`] with the reason for a refused proof,
+    /// [`LoginFailure::Unavailable`] when a store could not answer.
+    pub fn check_passkey(
+        &self,
+        stage: &Cleared,
+        visit: &Visit<'_>,
+        rp: &RelyingParty,
+        action: &str,
+        proof: Assertion<'_>,
+    ) -> Result<(), LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        let p = self.presented(visit);
+        let res = self
+            .auth
+            .check_passkey(user, session, action, rp, proof, &p);
+        let (outcome, detail) = match &res {
+            Ok(()) => (Outcome::Success, format!("user={user}")),
+            Err(f) if f.reason() == FailureReason::Unavailable => (
+                Outcome::Error,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+            Err(f) => (
+                Outcome::Denied,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+        };
+        self.audit.record(&AuditEvent::new(
+            Some(user),
+            AuditAction::PasskeyChecked,
+            detail,
+            outcome,
+        ));
+        res.map_err(|f| {
+            let reason = if f.reason() == FailureReason::Unavailable {
+                LoginFailure::Unavailable
+            } else {
+                LoginFailure::Credentials(f.reason())
+            };
+            LoginFailed { reason }
+        })
+    }
+
+    /// The account and session of a signed-in stage cleared by this
+    /// gatekeeper.
+    fn member_of(&self, stage: &Cleared) -> Result<(UserId, SessionId), LoginFailed> {
+        // A stage from another gatekeeper names an account in other stores.
+        let mine = stage.inner.issuer == self.id;
+        match (stage.user(), stage.identity().session()) {
+            (Some(user), Some(session)) if mine => Ok((user, session)),
+            _ => Err(LoginFailed {
+                reason: LoginFailure::NotSignedIn,
+            }),
+        }
+    }
+
     /// Sign in with a passkey assertion (rule: guests only).
     #[must_use]
     pub fn login_passkey(
@@ -891,13 +1026,17 @@ impl Gatekeeper {
             src.load(user, &self.schema, &mut attrs)?;
         }
         let payload = subject::encode(self.fingerprint, perms, account.tenant, &attrs)?;
+        let known = self.auth.device_token(&v)?;
         let issued = self.auth.issue(v, payload, &self.presented(visit))?;
-        let mut cookies = Vec::with_capacity(2);
+        let mut cookies = Vec::with_capacity(3);
         if let Some(name) = self.locator.cookie_name() {
             let max_age = self.auth.session_policy().absolute.as_secs().max(1);
             let c = cookie_net::session_cookie(name, issued.token.as_str(), max_age)
                 .map_err(|_| AuthError::InvalidInput("session cookie"))?;
             cookies.push(c.encode());
+        }
+        if let Some(c) = self.known_cookie(&known)? {
+            cookies.push(c);
         }
         if let Ok(c) = SetCookie::delete(PRE_SESSION_COOKIE) {
             cookies.push(c.encode());
@@ -911,6 +1050,7 @@ impl Gatekeeper {
         Ok(SignedIn {
             user,
             token: issued.token,
+            known,
             cookies,
         })
     }
@@ -1151,20 +1291,112 @@ impl Gatekeeper {
         self.audited(user, by, AuditAction::SignOutEverywhere, &detail, res)
     }
 
-    /// Change a password; every session of the account ends.
+    /// Change a password. Every session of the account and every other
+    /// known browser end; the browser in `visit` stays known, and the
+    /// `Set-Cookie` value for it ([`KNOWN_BROWSER_COOKIE`]) comes back, so
+    /// the owner who changes the password during an attack still gets
+    /// straight in. `None` when sessions don't use cookies.
+    ///
+    /// Call it only after a proof of identity: the old password, typed
+    /// again, or the link from a password-reset email. Never from a session
+    /// alone, or a stolen session could take the account.
     ///
     /// # Errors
     ///
     /// As [`AuthGate::change_password`].
-    pub fn change_password(&self, user: UserId, new_password: &str) -> Result<(), AuthError> {
-        self.auth.change_password(user, new_password)?;
+    pub fn change_password(
+        &self,
+        user: UserId,
+        new_password: &str,
+        visit: &Visit<'_>,
+    ) -> Result<Option<String>, AuthError> {
+        let known = self
+            .auth
+            .change_password(user, new_password, &self.presented(visit))?;
         self.audit.record(&AuditEvent::new(
             Some(user),
             AuditAction::PasswordChanged,
             format!("user={user}"),
             Outcome::Success,
         ));
-        Ok(())
+        self.known_cookie(&known)
+    }
+
+    /// Make the browser known for somebody already signed in, after they
+    /// type their password again, as [`AuthGate::confirm_password`]: for
+    /// people who were signed in before the update to 0.11 and so have no
+    /// known-browser cookie yet. Returns the `Set-Cookie` value, or `None`
+    /// when sessions don't use cookies. Audited as
+    /// `auth.password.confirmed`.
+    ///
+    /// # Errors
+    ///
+    /// [`LoginFailure::NotSignedIn`] for a guest,
+    /// [`LoginFailure::Credentials`] with the reason for a wrong password or
+    /// a used-up count, [`LoginFailure::Unavailable`] when a store could not
+    /// answer.
+    pub fn confirm_password(
+        &self,
+        stage: &Cleared,
+        visit: &Visit<'_>,
+        password: &str,
+    ) -> Result<Option<String>, LoginFailed> {
+        let (user, session) = self.member_of(stage)?;
+        let res = self
+            .auth
+            .confirm_password(user, session, password, &self.presented(visit));
+        let (outcome, detail) = match &res {
+            Ok(_) => (Outcome::Success, format!("user={user}")),
+            Err(f) if f.reason() == FailureReason::Unavailable => (
+                Outcome::Error,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+            Err(f) => (
+                Outcome::Denied,
+                format!("user={user} reason={:?}", f.reason()),
+            ),
+        };
+        self.audit.record(&AuditEvent::new(
+            Some(user),
+            AuditAction::PasswordConfirmed,
+            detail,
+            outcome,
+        ));
+        match res {
+            Ok(known) => self.known_cookie(&known).map_err(|_| LoginFailed {
+                reason: LoginFailure::Unavailable,
+            }),
+            Err(f) if f.reason() == FailureReason::Unavailable => Err(LoginFailed {
+                reason: LoginFailure::Unavailable,
+            }),
+            Err(f) => Err(LoginFailed {
+                reason: LoginFailure::Credentials(f.reason()),
+            }),
+        }
+    }
+
+    fn known_cookie(&self, known: &DeviceToken) -> Result<Option<String>, AuthError> {
+        if self.locator.cookie_name().is_none() {
+            return Ok(None);
+        }
+        let c = cookie_net::session_cookie(
+            KNOWN_BROWSER_COOKIE,
+            known.as_str(),
+            auth_gate::DEVICE_TTL.as_secs(),
+        )
+        .map_err(|_| AuthError::InvalidInput("known-browser cookie"))?;
+        Ok(Some(c.encode()))
+    }
+
+    /// Forget the addresses an account signed in from, as
+    /// [`AuthGate::forget_known_addresses`]. They are personal data: call
+    /// this when you delete the account.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::Store`].
+    pub fn forget_known_addresses(&self, user: UserId) -> Result<(), AuthError> {
+        self.auth.forget_known_addresses(user)
     }
 }
 

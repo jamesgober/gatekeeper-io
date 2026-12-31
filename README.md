@@ -50,6 +50,8 @@
 - **Passwords, codes, passkeys** - Argon2id, TOTP and recovery codes, and WebAuthn, through auth-gate.
 - **CSRF on both forms** - the login form is bound to a pre-session cookie, signed-in forms to the session.
 - **Uniform failures** - the same message and the same work whether or not an account exists.
+- **A passkey before a dangerous action** - `action_challenge` and `check_passkey` ask Windows Hello, Touch ID or a phone instead of a typed code, bound to the session and the action.
+- **Limits that never lock** - wrong passwords are limited by address and name, and a name under guessing is rationed, never locked. A browser that signed in before (the `__Host-known` cookie) and a passkey always get in. On a new browser you may have to wait while somebody is guessing. An address the account signed in from has an allowance of its own.
 
 ### **Operations**
 - **Audit** - sign-ins, failures, bans, role and factor changes go into a keyed hash chain.
@@ -71,10 +73,10 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gatekeeper-io = "0.10"
+gatekeeper-io = "0.11"
 
 # With web-net:
-gatekeeper-io = { version = "0.10", features = ["web-net"] }
+gatekeeper-io = { version = "0.11", features = ["web-net"] }
 ```
 
 **Feature Recommendations**:
@@ -102,6 +104,7 @@ let gk = Gatekeeper::builder(schema, keys_from_vault(&vault, master)?)?
     .identities(identity_store)
     .sessions(session_store)
     .signals(security_bridge)
+    .peer_trust(PeerTrust::Real)    // only if `peer` below is the client's own address
     .origin("https://example.com")
     .build()?;
 
@@ -127,6 +130,18 @@ match gk.login(&cleared, &visit, LoginForm { identifier, password, csrf }) {
 }
 // POST /logout (rule: signed in)
 let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
+```
+
+Every sign-in also sets `__Host-known`, the known-browser cookie: under the sign-in limits that browser gets straight in while somebody guesses at the account. A browser holds one, for the last account that signed in on it. It names the account and stays for a year, after sign-out too, so treat it as personal data like the known addresses.
+
+```rust
+// POST /password (after the old password, or from a reset email's link; never a bare session)
+if let Some(cookie) = gk.change_password(user, new_password, &visit)? {
+    /* send it: this browser stays known, every other one and every session ends */
+}
+// People signed in from before 0.11 have no known-browser cookie yet:
+// ask for the password once (rule: signed in).
+if let Ok(Some(cookie)) = gk.confirm_password(&cleared, &visit, password) { /* send it */ }
 ```
 
 ### **With web-net**
@@ -159,7 +174,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.10.2` - on web-net 0.16, csrf-sec 1.0 (release candidate), auth-gate 0.5, and access-gate 0.5.
+**Current Version:** `0.11.0` - on web-net 0.16, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.
@@ -210,6 +225,11 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 <details>
   <summary><b>The session cookie name is refused at build?</b></summary>
     <p>It must start with <code>__Host-</code>, so a sibling subdomain cannot plant one.</p>
+</details>
+
+<details>
+  <summary><b>Sign-in limits behind a proxy?</b></summary>
+    <p>Say <code>.peer_trust(PeerTrust::Real)</code> only when <code>Visit</code>'s peer is the client's own address. With <code>PeerTrust::Unknown</code> there's only one bucket, so one stranger takes every place from an owner on a new browser. The gate reports <code>SignalKind::AddressesNotTrusted</code> once at build, and once more if a request comes with no usable address (with web-net, a request without a peer counts as <code>0.0.0.0</code>, which is not used). More than one node: <code>.throttle_store(shared)</code>.</p>
 </details>
 
 ---
