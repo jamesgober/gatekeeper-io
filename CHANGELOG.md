@@ -13,6 +13,21 @@
 
 ---
 
+## [0.11.1] - 2026-12-30
+
+### Changed
+
+- Requires auth-gate 0.6.1: `confirm_password` gives each session 10 tries
+  in its life, a mistyped recovery code leaves the prompt open, and
+  `WrongCodes` comes at an account's third wrong code within an hour.
+- `change_password` is audited as `auth.password.changed` also when the
+  password changed but the sessions could not be ended. The call then
+  returns `AuthError::SessionsLeft`: end them with `sign_out_everywhere`.
+
+See [`docs/release/v0.11.1.md`](./docs/release/v0.11.1.md).
+
+---
+
 ## [0.11.0] - 2026-12-30
 
 Update if strangers can reach your login page.

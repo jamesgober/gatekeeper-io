@@ -329,3 +329,83 @@ fn stages_and_audit_of_the_new_calls() {
         Login::SignedIn(_)
     ));
 }
+
+/// A session store that can't end sessions.
+struct NoEndAll(MemorySessions);
+
+impl SessionStore for NoEndAll {
+    fn find(&self, d: &auth_gate::TokenDigest) -> Result<auth_gate::Found, StoreError> {
+        self.0.find(d)
+    }
+    fn insert(
+        &self,
+        d: auth_gate::TokenDigest,
+        r: auth_gate::SessionRecord,
+    ) -> Result<(), StoreError> {
+        self.0.insert(d, r)
+    }
+    fn update(
+        &self,
+        d: &auth_gate::TokenDigest,
+        r: &auth_gate::SessionRecord,
+    ) -> Result<bool, StoreError> {
+        self.0.update(d, r)
+    }
+    fn end(
+        &self,
+        d: &auth_gate::TokenDigest,
+        r: auth_gate::EndReason,
+        at: UnixTime,
+    ) -> Result<Option<auth_gate::SessionRecord>, StoreError> {
+        self.0.end(d, r, at)
+    }
+    fn end_all(&self, _: UserId, _: auth_gate::EndReason, _: UnixTime) -> Result<u32, StoreError> {
+        Err(StoreError::Unavailable)
+    }
+    fn sessions_of(&self, u: UserId) -> Result<Vec<auth_gate::SessionInfo>, StoreError> {
+        self.0.sessions_of(u)
+    }
+    fn use_once(&self, key: [u8; 32], until: UnixTime, now: UnixTime) -> Result<bool, StoreError> {
+        self.0.use_once(key, until, now)
+    }
+}
+
+/// The password changed but the sessions are still there: the audit says
+/// so, and the error does too.
+#[test]
+fn a_password_change_with_sessions_left_is_audited() {
+    let clock = Arc::new(ManualClock::new(UnixTime::from_secs(1_800_000_000)));
+    let audit = Arc::new(ChainAudit::memory([2; 32], clock.clone()));
+    let gk = Gatekeeper::builder(
+        Schema::builder("admin").build().unwrap(),
+        GateKeys::derive(&[14; 32]).unwrap(),
+    )
+    .unwrap()
+    .password_policy(PasswordPolicy::insecure_for_tests())
+    .clock(clock)
+    .sessions(Arc::new(NoEndAll(MemorySessions::new())))
+    .peer_trust(PeerTrust::Real)
+    .audit(audit.clone())
+    .origin(ORIGIN)
+    .build()
+    .unwrap();
+    let user = gk
+        .create_account("owner@example.com", PW, Standing::Active, &[])
+        .unwrap();
+    let here = Visit::new("198.51.100.32".parse().unwrap());
+    assert!(matches!(
+        gk.change_password(user, NEW, &here),
+        Err(AuthError::SessionsLeft(_))
+    ));
+    let last = audit.records().pop().unwrap();
+    let text = format!("{last:?}");
+    assert_eq!(
+        audit.actions().last().map(String::as_str),
+        Some("auth.password.changed")
+    );
+    assert!(text.contains("sessions=left"), "{text}");
+    assert!(matches!(
+        login(&gk, "198.51.100.33".parse().unwrap(), "", NEW),
+        Login::SignedIn(_)
+    ));
+}
