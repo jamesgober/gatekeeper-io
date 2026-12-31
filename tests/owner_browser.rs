@@ -261,3 +261,71 @@ fn a_signed_in_person_confirms_the_password() {
             .unwrap();
     assert!(s.gk.confirm_password(&guest, &g, PW).is_err());
 }
+
+fn session_of(si: &SignedIn) -> String {
+    let c = si.set_cookies().next().unwrap();
+    c.split(';').next().unwrap().to_owned()
+}
+
+/// A stage from one gatekeeper is nothing to another with the same keys,
+/// wrong confirmations are audited as refused, and the address of a password
+/// change is remembered.
+#[test]
+fn stages_and_audit_of_the_new_calls() {
+    let clock = Arc::new(ManualClock::new(UnixTime::from_secs(1_800_000_000)));
+    let audit = Arc::new(ChainAudit::memory([1; 32], clock.clone()));
+    let gk = Gatekeeper::builder(
+        Schema::builder("admin").build().unwrap(),
+        GateKeys::derive(&[13; 32]).unwrap(),
+    )
+    .unwrap()
+    .password_policy(PasswordPolicy::insecure_for_tests())
+    .clock(clock)
+    .peer_trust(PeerTrust::Real)
+    .audit(audit.clone())
+    .origin(ORIGIN)
+    .build()
+    .unwrap();
+    let user = gk
+        .create_account("owner@example.com", PW, Standing::Active, &[])
+        .unwrap();
+    let home: IpAddr = "198.51.100.31".parse().unwrap();
+    let Login::SignedIn(si) = login(&gk, home, "", PW) else {
+        panic!()
+    };
+    let session = session_of(&si);
+    let v = Visit::new(home).cookie_header(Some(session.as_bytes()));
+    let stage = gk
+        .authorize(
+            gk.authenticate(Inspected::new(), &v).unwrap(),
+            &Rule::signed_in(),
+        )
+        .unwrap();
+    let other = site(PeerTrust::Real);
+    assert_eq!(
+        other
+            .gk
+            .confirm_password(&stage, &v, PW)
+            .unwrap_err()
+            .reason(),
+        LoginFailure::NotSignedIn
+    );
+    assert_eq!(
+        other.gk.action_challenge(&stage, "x").unwrap_err().reason(),
+        LoginFailure::NotSignedIn
+    );
+    assert!(gk.confirm_password(&stage, &v, "a wrong guess").is_err());
+    let last = audit.records().pop().unwrap();
+    println!("{last:?}");
+    assert!(format!("{last:?}").contains("Denied"));
+    let _ = gk
+        .change_password(user, NEW, &Visit::new("192.0.2.40".parse().unwrap()))
+        .unwrap();
+    for i in 0..30 {
+        let _ = login(&gk, crowd(i), "", "a wrong guess");
+    }
+    assert!(matches!(
+        login(&gk, "192.0.2.41".parse().unwrap(), "", NEW),
+        Login::SignedIn(_)
+    ));
+}
