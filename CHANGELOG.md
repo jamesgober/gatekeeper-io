@@ -35,6 +35,8 @@ Update if strangers can reach your login page.
 ### Changed
 
 - Requires auth-gate 0.6: sign-in limits in place of the account lock.
+  A browser that signed in before and a passkey always get in. On a new
+  browser you may have to wait while somebody is guessing.
   `GatekeeperBuilder::lockout_policy` is gone; `throttle_policy`,
   `throttle_store` and `peer_trust` take its place.
 - `change_password(user, password, &visit)` returns the known-browser

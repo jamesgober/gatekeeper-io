@@ -51,7 +51,7 @@
 - **CSRF on both forms** - the login form is bound to a pre-session cookie, signed-in forms to the session.
 - **Uniform failures** - the same message and the same work whether or not an account exists.
 - **A passkey before a dangerous action** - `action_challenge` and `check_passkey` ask Windows Hello, Touch ID or a phone instead of a typed code, bound to the session and the action.
-- **Limits that never lock** - wrong passwords are limited by address and name, and a name under guessing is rationed, never locked. A browser that signed in before (the `__Host-known` cookie) and an address the account signed in from have allowances of their own.
+- **Limits that never lock** - wrong passwords are limited by address and name, and a name under guessing is rationed, never locked. A browser that signed in before (the `__Host-known` cookie) and a passkey always get in. On a new browser you may have to wait while somebody is guessing. An address the account signed in from has an allowance of its own.
 
 ### **Operations**
 - **Audit** - sign-ins, failures, bans, role and factor changes go into a keyed hash chain.
