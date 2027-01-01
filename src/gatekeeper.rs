@@ -1,16 +1,16 @@
 //! The gatekeeper: both gates, sign-in and sign-out, CSRF, audit.
 
-use core::fmt;
+use core::{fmt, time::Duration};
 use std::sync::Arc;
 
 use access_gate::{Attrs, Resource, Rule, Schema, authorize_with};
 use audit_trail::Outcome;
 use auth_gate::{
     Actor, Assertion, AuthError, AuthGate, AuthGateBuilder, Authentication, Challenge, Clock,
-    DeviceToken, EndReason, FailureReason, GateKeys, IdentityStore, MemorySignals, PasswordPolicy,
-    PeerTrust, Presented, Refusal as AuthRefusal, RelyingParty, SessionId, SessionPolicy,
-    SessionStore, SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing, StoreError,
-    SystemClock, ThrottlePolicy, ThrottleStore, UserId, Verified,
+    DeviceToken, EndReason, FailureReason, GateKeys, HashCap, IdentityStore, MemorySignals,
+    PasswordPolicy, PeerTrust, Presented, Refusal as AuthRefusal, RelyingParty, SessionId,
+    SessionPolicy, SessionStore, SessionToken, SignIn, Signal, SignalKind, SignalSink, Standing,
+    StoreError, SystemClock, ThrottlePolicy, ThrottleStore, UserId, Verified,
 };
 use cookie_net::SetCookie;
 use crypt_io::Zeroizing;
@@ -232,25 +232,64 @@ pub enum LoginFailure {
     Credentials(FailureReason),
     /// A store could not answer.
     Unavailable,
+    /// Too many password checks at once (see [`HashCap`]): nothing was
+    /// checked, not even the name. Answer `503` with
+    /// [`retry_after`](LoginFailed::retry_after), and keep what was typed.
+    Busy,
 }
 
 /// A refused sign-in step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct LoginFailed {
     reason: LoginFailure,
+    retry_after: Option<Duration>,
 }
 
 impl LoginFailed {
+    const fn new(reason: LoginFailure) -> Self {
+        Self {
+            reason,
+            retry_after: None,
+        }
+    }
+
     /// Why.
     #[must_use]
     pub const fn reason(&self) -> LoginFailure {
         self.reason
     }
 
-    /// The text to show: the same for every reason.
+    /// The text to show: the same for every reason, except
+    /// [`LoginFailure::Busy`], which says to try again
+    /// ([`auth_gate::BUSY_MESSAGE`]).
     #[must_use]
     pub const fn message(&self) -> &'static str {
-        auth_gate::FAILURE_MESSAGE
+        match self.reason {
+            LoginFailure::Busy => auth_gate::BUSY_MESSAGE,
+            _ => auth_gate::FAILURE_MESSAGE,
+        }
+    }
+
+    /// For [`LoginFailure::Busy`]: how long to wait before trying again,
+    /// 2 to 3 seconds and a little random, so the tries that were turned
+    /// away together don't come back together. Send it as `Retry-After`
+    /// (whole seconds, rounded up), and a page that tries again by itself
+    /// waits this long. `None` for every other reason.
+    #[must_use]
+    pub const fn retry_after(&self) -> Option<Duration> {
+        self.retry_after
+    }
+
+    /// The failure for an auth-gate refusal.
+    fn of(f: &auth_gate::Failure) -> Self {
+        match f.reason() {
+            FailureReason::Unavailable => Self::new(LoginFailure::Unavailable),
+            FailureReason::Busy => Self {
+                reason: LoginFailure::Busy,
+                retry_after: f.retry_after(),
+            },
+            r => Self::new(LoginFailure::Credentials(r)),
+        }
     }
 }
 
@@ -357,6 +396,17 @@ impl GatekeeperBuilder {
     /// store.
     pub fn throttle_store(mut self, store: Arc<dyn ThrottleStore>) -> Self {
         self.auth = self.auth.throttle_store(store);
+        self
+    }
+
+    /// How many password checks run at once, and how the rest wait, as
+    /// [`AuthGateBuilder::hash_cap`]. The default, [`HashCap::default`],
+    /// fits a sign-in route on web-net's Io pool, which
+    /// `Gatekeeper::web_app` sizes for it (feature `web-net`).
+    /// Signing in on threads that must not wait (an async runtime's, say):
+    /// [`HashCap::blocking`].
+    pub fn hash_cap(mut self, cap: HashCap) -> Self {
+        self.auth = self.auth.hash_cap(cap);
         self
     }
 
@@ -750,14 +800,10 @@ impl Gatekeeper {
     #[must_use]
     pub fn login(&self, stage: &Cleared, visit: &Visit<'_>, form: LoginForm<'_>) -> Login {
         if !stage.is_guest() {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::AlreadySignedIn,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::AlreadySignedIn));
         }
         if !self.check_login_csrf(visit, form.csrf) {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::Csrf,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::Csrf));
         }
         let p = self.presented(visit);
         let out = self.auth.sign_in(form.identifier, form.password, &p);
@@ -768,14 +814,10 @@ impl Gatekeeper {
     #[must_use]
     pub fn second_factor(&self, stage: &Cleared, visit: &Visit<'_>, form: CodeForm<'_>) -> Login {
         if !stage.is_guest() {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::AlreadySignedIn,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::AlreadySignedIn));
         }
         if !self.check_login_csrf(visit, form.csrf) {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::Csrf,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::Csrf));
         }
         let p = self.presented(visit);
         let out = self.auth.second_factor(form.challenge, form.code, &p);
@@ -820,9 +862,7 @@ impl Gatekeeper {
         // A stage from another gatekeeper names an account in other stores.
         let user = stage.user().filter(|_| stage.inner.issuer == self.id);
         let Some(user) = user else {
-            return Err(LoginFailed {
-                reason: LoginFailure::NotSignedIn,
-            });
+            return Err(LoginFailed::new(LoginFailure::NotSignedIn));
         };
         let p = self.presented(visit);
         let res = self.auth.check_totp(user, code, &p);
@@ -843,14 +883,7 @@ impl Gatekeeper {
             detail,
             outcome,
         ));
-        res.map_err(|f| {
-            let reason = if f.reason() == FailureReason::Unavailable {
-                LoginFailure::Unavailable
-            } else {
-                LoginFailure::Credentials(f.reason())
-            };
-            LoginFailed { reason }
-        })
+        res.map_err(|f| LoginFailed::of(&f))
     }
 
     /// A challenge for a passkey proof of one dangerous action, for
@@ -875,9 +908,7 @@ impl Gatekeeper {
         let (user, session) = self.member_of(stage)?;
         self.auth
             .action_challenge(user, session, action)
-            .map_err(|_| LoginFailed {
-                reason: LoginFailure::Unavailable,
-            })
+            .map_err(|_| LoginFailed::new(LoginFailure::Unavailable))
     }
 
     /// Check a passkey proof for one dangerous action, as
@@ -922,14 +953,7 @@ impl Gatekeeper {
             detail,
             outcome,
         ));
-        res.map_err(|f| {
-            let reason = if f.reason() == FailureReason::Unavailable {
-                LoginFailure::Unavailable
-            } else {
-                LoginFailure::Credentials(f.reason())
-            };
-            LoginFailed { reason }
-        })
+        res.map_err(|f| LoginFailed::of(&f))
     }
 
     /// The account and session of a signed-in stage cleared by this
@@ -939,9 +963,7 @@ impl Gatekeeper {
         let mine = stage.inner.issuer == self.id;
         match (stage.user(), stage.identity().session()) {
             (Some(user), Some(session)) if mine => Ok((user, session)),
-            _ => Err(LoginFailed {
-                reason: LoginFailure::NotSignedIn,
-            }),
+            _ => Err(LoginFailed::new(LoginFailure::NotSignedIn)),
         }
     }
 
@@ -955,14 +977,10 @@ impl Gatekeeper {
         form: PasskeyForm<'_>,
     ) -> Login {
         if !stage.is_guest() {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::AlreadySignedIn,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::AlreadySignedIn));
         }
         if !self.check_login_csrf(visit, form.csrf) {
-            return Login::Failed(LoginFailed {
-                reason: LoginFailure::Csrf,
-            });
+            return Login::Failed(LoginFailed::new(LoginFailure::Csrf));
         }
         let p = self.presented(visit);
         let out = self.auth.sign_in_passkey(
@@ -980,13 +998,16 @@ impl Gatekeeper {
         match out {
             SignIn::Verified(v) => match self.start_session(v, visit) {
                 Ok(s) => Login::SignedIn(s),
-                Err(_) => Login::Failed(LoginFailed {
-                    reason: LoginFailure::Unavailable,
-                }),
+                Err(_) => Login::Failed(LoginFailed::new(LoginFailure::Unavailable)),
             },
             SignIn::NeedsSecondFactor(c) => Login::SecondFactor(SecondFactor {
                 challenge: c.to_text(),
             }),
+            // Turned away before anything was checked: load, not a decision
+            // about anybody, and a flood must not fill the audit log.
+            SignIn::Failed(f) if f.reason() == FailureReason::Busy => {
+                Login::Failed(LoginFailed::of(&f))
+            }
             SignIn::Failed(f) => {
                 self.audit.record(&AuditEvent::new(
                     None,
@@ -998,12 +1019,7 @@ impl Gatekeeper {
                     ),
                     Outcome::Denied,
                 ));
-                let reason = if f.reason() == FailureReason::Unavailable {
-                    LoginFailure::Unavailable
-                } else {
-                    LoginFailure::Credentials(f.reason())
-                };
-                Login::Failed(LoginFailed { reason })
+                Login::Failed(LoginFailed::of(&f))
             }
         }
     }
@@ -1380,15 +1396,10 @@ impl Gatekeeper {
             outcome,
         ));
         match res {
-            Ok(known) => self.known_cookie(&known).map_err(|_| LoginFailed {
-                reason: LoginFailure::Unavailable,
-            }),
-            Err(f) if f.reason() == FailureReason::Unavailable => Err(LoginFailed {
-                reason: LoginFailure::Unavailable,
-            }),
-            Err(f) => Err(LoginFailed {
-                reason: LoginFailure::Credentials(f.reason()),
-            }),
+            Ok(known) => self
+                .known_cookie(&known)
+                .map_err(|_| LoginFailed::new(LoginFailure::Unavailable)),
+            Err(f) => Err(LoginFailed::of(&f)),
         }
     }
 

@@ -9,7 +9,7 @@ use core::net::{IpAddr, Ipv4Addr};
 use std::vec::Vec;
 
 use access_gate::{DenialKind as AccessDenial, Rule};
-use web_net::{Denial, Request};
+use web_net::{Denial, PoolClaim, Request, WorkClass};
 
 use crate::{
     gatekeeper::{Authenticator, Gatekeeper},
@@ -92,11 +92,28 @@ impl Gatekeeper {
     /// with one key and one binding. Keep a clone of the gatekeeper for the
     /// login and logout handlers.
     ///
-    /// The same as `App::with_gate(gk.clone()).csrf_engine(gk.csrf().clone())`; use
-    /// that form to give web-net a CSRF engine of your own.
+    /// Mark the routes that check a password (sign-in, typing the password
+    /// again, changing it, making an account) `.work(WorkClass::Io)`: a
+    /// password check is slow on purpose, and there it waits off the worker
+    /// that answers everything else. The app's Io pool gets the threads the
+    /// [`HashCap`](auth_gate::HashCap) can hold plus web-net's 16 for every
+    /// other Io route, and web-net's queue. A later
+    /// `.pool(WorkClass::Io, ..)` replaces that; a pool with no more
+    /// threads than the cap can hold is refused when the app is built.
+    ///
+    /// The same as `App::with_gate(gk.clone()).csrf_engine(gk.csrf().clone())`
+    /// plus that pool; use that form to give web-net a CSRF engine of your
+    /// own.
     #[must_use]
     pub fn web_app(&self) -> web_net::Builder<Gatekeeper> {
-        web_net::App::with_gate(self.clone()).csrf_engine(self.csrf().clone())
+        let (threads, queue) = web_net::DEFAULT_IO_POOL;
+        web_net::App::with_gate(self.clone())
+            .csrf_engine(self.csrf().clone())
+            .pool(
+                WorkClass::Io,
+                self.auth().hash_cap().threads() + threads,
+                queue,
+            )
     }
 }
 
@@ -117,6 +134,39 @@ impl web_net::Gate for Gatekeeper {
 
     fn authorize(&self, who: &Identified, rule: &Rule, _req: &Request<'_>) -> Result<(), Denial> {
         self.check(who, rule, None).map_err(|r| denial(&r))
+    }
+
+    /// Io work needs more threads than the hash cap can hold: its places
+    /// and both lanes of waiters, plus one for anything else. web-net
+    /// refuses to build an app whose Io pool is smaller, when a route uses
+    /// it, so a pool set too small is found at the start.
+    fn pool_needs(&self, class: WorkClass) -> usize {
+        match class {
+            WorkClass::Io => self.auth().hash_cap().threads() + 1,
+            _ => 0,
+        }
+    }
+
+    /// Counted by the client address, as web-net counts it. A request with
+    /// a known-browser cookie that is signed by this gate and not too old
+    /// has a place kept for its account: somebody who signed in on this
+    /// browser before gets in while strangers fill the pool. The address
+    /// still counts, so one client with many such cookies holds no more
+    /// than its share.
+    fn pool_claim(&self, _who: &Identified, req: &Request<'_>) -> PoolClaim {
+        let claim = PoolClaim::of(req);
+        let mut all = req.raw().head().header_all("cookie");
+        let lines: Vec<&[u8]> = match (all.next(), all.next()) {
+            (Some(a), Some(b)) => [a, b].into_iter().chain(all).collect(),
+            _ => Vec::new(),
+        };
+        match visit(req, &lines).cookie(crate::KNOWN_BROWSER_COOKIE) {
+            crate::visit::Located::Found(c) => match self.auth().known_browser(c) {
+                Some(user) => claim.kept_for(user.as_u128()),
+                None => claim,
+            },
+            _ => claim,
+        }
     }
 }
 

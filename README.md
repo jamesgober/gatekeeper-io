@@ -126,11 +126,16 @@ let form = gk.login_form(&cleared, &visit)?;     // token for the hidden field, 
 match gk.login(&cleared, &visit, LoginForm { identifier, password, csrf }) {
     Login::SignedIn(s) => { /* 303, with every s.set_cookies() */ }
     Login::SecondFactor(p) => { /* code form carrying p.challenge() */ }
+    Login::Failed(f) if f.reason() == LoginFailure::Busy => {
+        /* 503, Retry-After from f.retry_after(), f.message(); keep what was typed */
+    }
     Login::Failed(f) => { /* the form again with f.message() */ }
 }
 // POST /logout (rule: signed in)
 let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
 ```
+
+Password checks are slow on purpose, so only a few run at once (auth-gate's `HashCap`: a quarter of the cores, from 2 to 8) and the rest wait in line up to a second. A browser that signed in before goes first. When there's no room, `login` gives `LoginFailure::Busy` before anything is looked up, and `retry_after()` says how long to wait: 2 to 3 seconds, a little random. A page that tries again by itself after that pause gets in once the crowd thins. Set the cap with `hash_cap` on the builder; on threads that must not wait, such as an async runtime's, use `HashCap::blocking()`.
 
 Every sign-in also sets `__Host-known`, the known-browser cookie: under the sign-in limits that browser gets straight in while somebody guesses at the account. A browser holds one, for the last account that signed in on it. It names the account and stays for a year, after sign-out too, so treat it as personal data like the known addresses.
 
@@ -146,7 +151,7 @@ if let Ok(Some(cookie)) = gk.confirm_password(&cleared, &visit, password) { /* s
 
 ### **With web-net**
 
-Enable the `web-net` feature (web-net 0.16) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
+Enable the `web-net` feature (web-net 0.17) and the `Gatekeeper` is a `web_net::Gate`: routes declare `.allow(rule)` with an access-gate `Rule`, and web-net calls authentication once per request and authorization per route. A cleared session cookie rides on the reply exactly once: through `Identity::set_cookie` for a visitor whose token died, or on the denial when authentication itself refuses (a ban). Authorization denials never repeat it.
 
 `gk.web_app()` starts a web-net app with the gatekeeper as its gate and its CSRF engine as the app's, so both layers check a form's token with one key and one binding. Keep a clone of the gatekeeper for the sign-in handlers (clones are cheap and share everything):
 
@@ -154,12 +159,14 @@ Enable the `web-net` feature (web-net 0.16) and the `Gatekeeper` is a `web_net::
 let app = gk.web_app()
     .sign_in("/login")
     .route(get("/login", login_page).allow(Rule::guest_only()))
-    .route(post("/login", sign_in).allow(Rule::guest_only()))
+    .route(post("/login", sign_in).allow(Rule::guest_only()).work(WorkClass::Io))
     .route(post("/logout", sign_out).allow(Rule::signed_in()))
     .build()?;
 ```
 
-To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engine(your_csrf)`. `tests/web_app.rs` runs a whole sign-in through web-net this way: the login form, the sign-in post, a signed-in form, and sign-out.
+Mark every route that checks a password `.work(WorkClass::Io)`: sign-in, typing the password again, changing it, and making an account. There the check waits off the threads that answer everything else. `web_app()` sizes the app's Io pool for it: the threads the hash cap may hold plus web-net's 16 for your other Io routes. A browser that signed in before has a place kept for it in that pool, and its address still counts, so one client with many such cookies gets no more than its share. If you set the Io pool yourself, give it more threads than `gk.auth().hash_cap().threads()`; a smaller one is refused when the app is built, with a line that names the size.
+
+To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engine(your_csrf)`. `tests/web_app.rs` runs a whole sign-in through web-net this way: the login form, the sign-in post, a signed-in form, and sign-out. `tests/cap_and_pool.rs` floods the sign-in route from made-up addresses on one and two cores, while another Io route keeps answering and a browser that signed in before still gets in.
 
 ### **Where the data comes from**
 
@@ -174,7 +181,7 @@ To bring your own CSRF engine instead, use `App::with_gate(gk.clone()).csrf_engi
 
 ## **Status: pre-release**
 
-**Current Version:** `0.11.1` - on web-net 0.16, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
+**Current Version:** `0.12.0` - on web-net 0.17, csrf-sec 1.0, auth-gate 0.6, and access-gate 0.5.
 
 **What's complete**:
 - **Both gates** - authentication on every request, authorization per route and per resource.
