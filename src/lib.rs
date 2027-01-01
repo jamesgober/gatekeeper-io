@@ -86,11 +86,11 @@ pub use access_gate::{
     SchemaError, Status, Subject,
 };
 pub use auth_gate::{
-    self, Actor, Assertion, AuthError, Challenge, ClientChange, Clock, Decision, GateKeys,
-    IdentityStore, ManualClock, MemoryIdentities, MemorySessions, MemorySignals, MemoryThrottle,
-    PasswordPolicy, PeerTrust, Place, Pool, RelyingParty, SessionPolicy, SessionStore, Signal,
-    SignalKind, SignalSink, Standing, StoreError, Take, ThrottleKey, ThrottleKind, ThrottlePolicy,
-    ThrottleStore, UnixTime, UserId,
+    self, Actor, Assertion, AuthError, BUSY_MESSAGE, Challenge, ClientChange, Clock, Decision,
+    GateKeys, HashCap, IdentityStore, ManualClock, MemoryIdentities, MemorySessions, MemorySignals,
+    MemoryThrottle, PasswordPolicy, PeerTrust, Place, Pool, RelyingParty, SessionPolicy,
+    SessionStore, Signal, SignalKind, SignalSink, Standing, StoreError, Take, ThrottleKey,
+    ThrottleKind, ThrottlePolicy, ThrottleStore, UnixTime, UserId,
 };
 
 pub use crate::{

@@ -13,6 +13,44 @@
 
 ---
 
+## [0.12.0] - 2027-01-01
+
+### Before you update
+
+- **Requires web-net 0.17** with the `web-net` feature. Mark the routes that
+  check a password `.work(WorkClass::Io)`. `web_app()` sizes the Io pool for
+  the hash cap; if you set the pool yourself, give it more threads than
+  `auth().hash_cap().threads()`, or the app is refused when it is built.
+- **A sign-in can be Busy.** `LoginFailure::Busy` comes when too many
+  password checks run at once. Answer `503` with
+  `LoginFailed::retry_after()` as `Retry-After` and `message()`, and keep
+  what was typed. A `match` on `LoginFailure` needs the new arm.
+- **New accounts and new passwords can be Busy too.** `create_account`
+  and `change_password` give `AuthError::Busy` when no place frees up in
+  time. Answer it like a Busy sign-in: ask to try again in a moment and
+  keep what was typed.
+
+### Added
+
+- `GatekeeperBuilder::hash_cap`, as auth-gate 0.6.4's `HashCap`.
+- `LoginFailed::retry_after()`; `message()` says to try again for `Busy`.
+- With web-net, a request that carries a known-browser cookie signed by
+  this gate has a place kept for its account in web-net's work pools.
+- With web-net, the gate tells web-net how many Io threads the hash cap
+  needs. An app whose Io pool is smaller is refused when it is built, with
+  a line that names the size to set.
+- `HashCap` and `BUSY_MESSAGE` are re-exported.
+
+### Changed
+
+- Requires auth-gate 0.6.4.
+- A sign-in turned away as `Busy` is not written to the audit log: nothing
+  was checked, and a crowd must not fill the log.
+
+See [`docs/release/v0.12.0.md`](./docs/release/v0.12.0.md).
+
+---
+
 ## [0.11.1] - 2026-12-30
 
 ### Changed
