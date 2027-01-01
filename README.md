@@ -135,7 +135,7 @@ match gk.login(&cleared, &visit, LoginForm { identifier, password, csrf }) {
 let out = gk.logout(cleared, &visit, csrf)?;      // 303, with out.set_cookie()
 ```
 
-Password checks are slow on purpose, so only a few run at once (auth-gate's `HashCap`: a quarter of the cores, from 2 to 8) and the rest wait in line up to a second. A browser that signed in before goes first. When there's no room, `login` gives `LoginFailure::Busy` before anything is looked up, and `retry_after()` says how long to wait: 2 to 3 seconds, a little random. A page that tries again by itself after that pause gets in once the crowd thins. Set the cap with `hash_cap` on the builder; on threads that must not wait, such as an async runtime's, use `HashCap::blocking()`.
+Password checks are slow on purpose, so only a few run at once (auth-gate's `HashCap`: a quarter of the cores, from 2 to 8) and the rest wait in line: up to four seconds for a browser that signed in before, which goes first, and up to one second for everybody else. When there's no room, `login` gives `LoginFailure::Busy` before anything is looked up, and `retry_after()` says how long to wait: 2 to 3 seconds, a little random. A page that tries again by itself after that pause gets in once the crowd thins. Set the cap with `hash_cap` on the builder; on threads that must not wait, such as an async runtime's, use `HashCap::blocking()`.
 
 Every sign-in also sets `__Host-known`, the known-browser cookie: under the sign-in limits that browser gets straight in while somebody guesses at the account. A browser holds one, for the last account that signed in on it. It names the account and stays for a year, after sign-out too, so treat it as personal data like the known addresses.
 
